@@ -137,10 +137,32 @@ _codex_toml_str() {
 # that happens to live under a temp dir is still readable.
 provider_codex_profile() {
   local p='permissions.goblin.filesystem={":minimal"="read", ":tmpdir"="none", "/tmp"="none", "/private/tmp"="none"' q
+  # On Linux the sandbox (bubblewrap) re-runs codex's own binary inside the jail, so the
+  # codex install must be readable there. An npm install keeps it under $HOME, which the
+  # profile otherwise hides ("execvp …/vendor/…/bin/codex: No such file or directory").
+  # Only codex's own package directory is granted: no user data lives in it.
   if [ -n "${1:-}" ] && q="$(_codex_toml_str "$1")"; then p="$p, $q=\"read\""; fi
+  local pkg; pkg="$(provider_codex_pkg_dir)"
+  if [ -n "$pkg" ] && q="$(_codex_toml_str "$pkg")"; then p="$p, $q=\"read\""; fi
   printf '%s}' "$p"
 }
 
+# provider_codex_pkg_dir — on Linux, the directory holding codex's real binary (for an npm
+# install, the @openai/codex package with its platform binary under node_modules). Empty
+# on macOS, where the confinement was verified without it.
+provider_codex_pkg_dir() {
+  [ "$(uname -s)" = "Darwin" ] && return 0
+  local bin real; bin="$(provider_codex_bin 2>/dev/null)" || return 0
+  real="$(readlink -f "$bin" 2>/dev/null)" || return 0
+  case "$real" in
+    */@openai/codex/bin/*) printf '%s' "${real%/bin/*}" ;;   # npm: the package root
+    *) dirname "$real" ;;                                       # a native binary
+  esac
+}
+
+# On Linux, a grant nested inside a denied temp dir stays denied, so a GOBLIN_HOME under
+# /tmp fails this probe and falls back (loudly) to read-only. ~/.goblin passes.
+#
 # provider_codex_can_confine <bin> <scratch-dir> — 0 when this codex's sandbox, given the
 # profile above, reads inside the grant AND refuses outside it. Both halves matter: a
 # codex that ignores the unknown keys would pass the first and fail the second.

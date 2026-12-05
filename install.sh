@@ -14,6 +14,9 @@ SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SRC/lib/brand.sh"
 
 INTERACTIVE=true; WITH_AGENT=true; WITH_MENU=true
+# Off macOS (a headless server) there is no menu bar app, and the schedule is a
+# systemd user timer instead of launchd.
+IS_MAC=true; [ "$(uname -s)" = "Darwin" ] || { IS_MAC=false; WITH_MENU=false; }
 GOBLIN_HOME="${GOBLIN_HOME:-$HOME/.$GOBLIN_SLUG}"
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -51,7 +54,8 @@ for c in gh jq git; do
   if command -v "$c" >/dev/null 2>&1; then ok "$c"; else err "$c missing"; missing="$missing $c"; fi
 done
 if [ -n "$missing" ]; then
-  err "install first:  brew install$missing"
+  if [ "$IS_MAC" = true ]; then err "install first:  brew install$missing"
+  else err "install first:  sudo apt install$missing   (gh: https://cli.github.com)"; fi
   exit 1
 fi
 if ! gh auth status >/dev/null 2>&1; then
@@ -134,6 +138,10 @@ fi
 if [ "$WITH_AGENT" = true ]; then
   say ""; say "scheduler"
   INTERVAL="$(cfg_get '.intervalSeconds' 300)"
+  if [ "$IS_MAC" = false ]; then
+    if agent_install; then ok "scheduled every ${INTERVAL}s (systemd user timer $AGENT_UNIT.timer)"
+    else err "the scheduler did not load — try: $GOBLIN_SLUG agent install   then: $GOBLIN_SLUG doctor"; fi
+  else
   mkdir -p "$HOME/Library/LaunchAgents"
   sed -e "s|__LABEL__|$AGENT_LABEL|g" \
       -e "s|__CLI__|$APP/bin/$GOBLIN_SLUG|g" \
@@ -152,6 +160,7 @@ if [ "$WITH_AGENT" = true ]; then
     fi
   else
     err "generated plist is invalid: $AGENT_PLIST"
+  fi
   fi
 fi
 

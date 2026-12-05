@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# agent.sh — launchd control + gh account helpers.
+# agent.sh — scheduler control (launchd on macOS, a systemd user timer on Linux)
+# + gh account helpers.
 
 agent_running() { launchctl print "gui/$(id -u)/${AGENT_LABEL}" >/dev/null 2>&1; }
 
@@ -81,6 +82,55 @@ agent_install() {
   agent_stop; agent_on
   agent_running
 }
+
+# --- Linux: a systemd user timer ---------------------------------------------
+# Same verbs, same meaning: "off" is `disable` (survives reboots), "pause" is a stop.
+# The timer only runs while the user has a systemd instance: on a server that nobody
+# stays logged into, `loginctl enable-linger $USER` once (doctor says so).
+if [ "$(uname -s)" != "Darwin" ]; then
+  _agent_sd() { systemctl --user "$@" 2>/dev/null; }
+  agent_running()  { _agent_sd is-active --quiet "${AGENT_UNIT}.timer"; }
+  agent_disabled() { [ -f "$AGENT_PLIST" ] && ! _agent_sd is-enabled --quiet "${AGENT_UNIT}.timer"; }
+  agent_start()    { _agent_sd daemon-reload; _agent_sd start "${AGENT_UNIT}.timer"; agent_running; }
+  agent_stop()     { _agent_sd stop "${AGENT_UNIT}.timer"; return 0; }
+  agent_off()      { _agent_sd disable --now "${AGENT_UNIT}.timer"; return 0; }
+  agent_on()       { _agent_sd daemon-reload; _agent_sd enable --now "${AGENT_UNIT}.timer"; agent_running; }
+  agent_install() {
+    local cli="$GOBLIN_APP/bin/$GOBLIN_SLUG" interval dir
+    interval="$(cfg_get '.intervalSeconds' 300)"
+    case "$interval" in ''|*[!0-9]*) interval=300 ;; esac
+    dir="$(dirname "$AGENT_PLIST")"; mkdir -p "$dir" || return 1
+    # %h is systemd's home directory; the paths are quoted for spaces.
+    cat > "$dir/${AGENT_UNIT}.service" <<UNIT
+[Unit]
+Description=$GOBLIN_NAME: review pull requests
+
+[Service]
+Type=oneshot
+# The installer's PATH, so the timer finds the same claude / codex / cursor-agent the
+# person does (npm and ~/.local installs are not on systemd's default PATH).
+Environment="GOBLIN_HOME=$GOBLIN_HOME" "GOBLIN_APP=$GOBLIN_APP" "PATH=$PATH"
+ExecStart=/bin/bash "$cli" run --scheduled
+Nice=10
+IOSchedulingClass=idle
+StandardOutput=append:$GOBLIN_HOME/scheduler.log
+StandardError=append:$GOBLIN_HOME/scheduler.log
+UNIT
+    cat > "$AGENT_PLIST" <<UNIT
+[Unit]
+Description=$GOBLIN_NAME: every ${interval}s
+
+[Timer]
+OnBootSec=120
+OnUnitActiveSec=$interval
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
+    agent_on
+  }
+fi
 
 # --- github identity ------------------------------------------------------
 

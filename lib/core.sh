@@ -12,8 +12,23 @@
 export PATH="${GOBLIN_PATH_FIRST:+$GOBLIN_PATH_FIRST:}/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$HOME/.local/bin:$HOME/bin:$PATH"
 
 now_epoch()      { date +%s; }
-midnight_epoch() { date -v0H -v0M -v0S +%s; }
-tomorrow_epoch() { date -v+1d -v0H -v0M -v0S +%s; }
+
+# The engine runs on macOS (BSD date and stat) and, headless, on Linux (GNU), e.g. a
+# small always-on server. Everything that differs between the two goes through these.
+goblin_is_mac() { [ "$(uname -s)" = "Darwin" ]; }
+if goblin_is_mac; then
+  midnight_epoch() { date -v0H -v0M -v0S +%s; }
+  tomorrow_epoch() { date -v+1d -v0H -v0M -v0S +%s; }
+  # fmt_epoch <epoch> <format> — a timestamp in local time
+  fmt_epoch()      { date -r "$1" "$2"; }
+  # file_mtime <file> — modification time in epoch seconds; fails when it is missing
+  file_mtime()     { stat -f %m "$1" 2>/dev/null; }
+else
+  midnight_epoch() { date -d 'today 00:00:00' +%s; }
+  tomorrow_epoch() { date -d 'tomorrow 00:00:00' +%s; }
+  fmt_epoch()      { date -d "@$1" "$2"; }
+  file_mtime()     { stat -c %Y "$1" 2>/dev/null; }
+fi
 week_ago_epoch() { echo $(( $(date +%s) - 604800 )); }
 
 # ucfirst <text> — the text with its first letter in capitals.
@@ -65,6 +80,9 @@ notify() {
   # With the menu bar app running, queue the request for it: a banner posted by the
   # app wears the Goblin's icon, where osascript's wears Script Editor's. Without the
   # app, osascript is a wrong icon rather than a missing notification.
+  # Off macOS there is no notification centre: a headless server reports through its
+  # log and whatever drives it (a T3 thread, the loop's summary).
+  goblin_is_mac || return 0
   if pgrep -x GoblinBar >/dev/null 2>&1; then
     goblin_ensure_dirs 2>/dev/null || true
     local q="$GOBLIN_HOME/notify.jsonl"
@@ -147,7 +165,10 @@ lock_acquire() {
 lock_release() { rm -rf "$LOCKDIR" 2>/dev/null || true; }
 
 # Stable short hash of a string (used for finding ids and fleet assignment).
-goblin_hash() { printf '%s' "$1" | shasum -a 256 2>/dev/null | cut -c1-12; }
+goblin_hash() {
+  if command -v shasum >/dev/null 2>&1; then printf '%s' "$1" | shasum -a 256 2>/dev/null | cut -c1-12
+  else printf '%s' "$1" | sha256sum 2>/dev/null | cut -c1-12; fi
+}
 
 # atomic_write <dest> — write stdin to dest via a temp file in the same directory.
 #

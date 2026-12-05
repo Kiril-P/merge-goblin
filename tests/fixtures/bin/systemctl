@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Fake `systemctl` (Linux scheduler) so tests never touch the real user manager.
+#
+#   SD_FAKE_ACTIVE=1    `is-active` succeeds (the timer is running)
+#   LC_FAKE_DISABLED=1  `is-enabled` fails (turned off)
+#
+# It reads the launchctl fake's LC_FAKE_RUNNING / LC_FAKE_DISABLED too, so a test that
+# sets agent state once means the same thing on macOS and Linux.
+#   SD_FAKE_LOG         append each invocation here
+#
+# Mutating verbs (start, stop, enable, disable, daemon-reload) are no-ops.
+[ -n "${SD_FAKE_LOG:-}" ] && printf '%s\n' "$*" >> "$SD_FAKE_LOG"
+[ "${1:-}" = "--user" ] && shift
+case "${1:-}" in
+  is-active)  [ -n "${SD_FAKE_ACTIVE:-}${LC_FAKE_RUNNING:-}" ] && exit 0; exit 3 ;;
+  is-enabled) [ -n "${LC_FAKE_DISABLED:-}" ] && exit 1; exit 0 ;;
+  *) exit 0 ;;
+esac

@@ -462,7 +462,10 @@ test_codex_reads_are_confined_to_the_checkout() {
   # no checkout: nothing of the user's is readable at all
   rm -rf "$GOBLIN_HOME/co/.git"
   provider_codex_review "$GOBLIN_HOME/prompt" "$GOBLIN_HOME/co" "$schema" "$GOBLIN_HOME/out.json" "$GOBLIN_HOME/raw" >/dev/null 2>&1
-  grep -F 'permissions.goblin.filesystem=' "$GOBLIN_ARGS_OUT" | grep -qF "$GOBLIN_HOME" && { echo "a grant without a checkout"; return 1; }
+  # (on Linux codex's own install is granted too; here the fake lives under GOBLIN_HOME)
+  local pkg; pkg="$(provider_codex_pkg_dir)"
+  grep -F 'permissions.goblin.filesystem=' "$GOBLIN_ARGS_OUT" | { if [ -n "$pkg" ]; then sed "s|\"$pkg\"=\"read\"||"; else cat; fi; } \
+    | grep -qF "$GOBLIN_HOME" && { echo "a grant without a checkout"; return 1; }
   # a codex that ignores the profile, or has no sandbox command: fall back, and say so
   local mode
   for mode in leaky missing; do
@@ -497,8 +500,12 @@ test_codex_real_sandbox_confines_when_installed() {
   local bin; bin="$(command -v codex 2>/dev/null || true)"
   if [ -z "$bin" ] || ! "$bin" sandbox --help >/dev/null 2>&1; then teardown; return 0; fi
   local ch; ch="$(mktemp -d)"
-  CODEX_HOME="$ch" provider_codex_can_confine "$bin" "$GOBLIN_HOME" \
-    || { echo "this codex ($("$bin" --version 2>/dev/null)) cannot confine reads — reviews fall back to read-only"; rm -rf "$ch"; return 1; }
-  rm -rf "$ch"
+  # On Linux a grant inside a denied temp dir stays denied (bubblewrap), so probe from
+  # under $HOME there, as the real ~/.goblin does. macOS lets the narrower grant win.
+  local scratch="$GOBLIN_HOME"
+  [ "$(uname -s)" = "Darwin" ] || scratch="$(mktemp -d "$HOME/.goblin-test.XXXXXX")"
+  CODEX_HOME="$ch" provider_codex_can_confine "$bin" "$scratch" \
+    || { echo "this codex ($("$bin" --version 2>/dev/null)) cannot confine reads — reviews fall back to read-only"; rm -rf "$ch"; [ "$scratch" = "$GOBLIN_HOME" ] || rm -rf "$scratch"; return 1; }
+  rm -rf "$ch"; [ "$scratch" = "$GOBLIN_HOME" ] || rm -rf "$scratch"
   teardown
 }

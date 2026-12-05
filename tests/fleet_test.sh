@@ -15,7 +15,7 @@ fleet_env() {
 JSON
   G="$ROOT/bin/goblin"
   local now; now="$(date +%s)"
-  iso() { date -u -r "$1" '+%Y-%m-%dT%H:%M:%SZ'; }
+  iso() { date -u -r "$1" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || date -u -d "@$1" '+%Y-%m-%dT%H:%M:%SZ'; }
   # alice is mid-review of #12; bob's claim is two days old (a crash), adopted
   jq -n --arg a "refs/goblin/meta/pr-12/abc123/$((now - 60))-alice" \
         --arg b "refs/goblin/meta/pr-7/def456/$((now - 172800))-bob.adopted" \

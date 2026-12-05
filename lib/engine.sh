@@ -155,7 +155,7 @@ cmd_run() {
 engine_pause_for_quota() {
   local p="$1" until fin; until="$(provider_cooldown_until "$p")"; fin="$(now_epoch)"
   [ "${until:-0}" -gt "$fin" ] 2>/dev/null || until=$((fin + $(cfg_get '.intervalSeconds' 900)))
-  log "$p is at its usage limit and no fallback is free — resting until $(date -r "$until" '+%H:%M')"
+  log "$p is at its usage limit and no fallback is free — resting until $(fmt_epoch "$until" '+%H:%M')"
   status_set "$(jq -nc --arg p "$p" --argjson u "$until" --argjson f "$fin" \
     '{state:"paused",pausedReason:"provider_quota",pausedProvider:$p,resumeAt:$u,
       activity:"",lastRunFinished:$f,nextRunEstimate:$u}')"
@@ -533,7 +533,7 @@ engine_fail() {
   case "$retry_at" in ''|*[!0-9]*) retry_at=0 ;; esac
   next=$(( $(now_epoch) + $(cfg_get '.intervalSeconds' 900) ))
   [ "$retry_at" -gt "$next" ] || retry_at="$next"
-  when="$(date -r "$retry_at" '+%H:%M')"
+  when="$(fmt_epoch "$retry_at" '+%H:%M')"
 
   # A preview never touched GitHub on the way in, so it must not on the way out
   # either: this used to post a red "review failed" on PRs nobody had been told about.
@@ -572,7 +572,7 @@ engine_model_run() {
   [ "$ENGINE_MODEL_KIND" = quota ] || return 1
   job_cancel_requested && return 1
   until="$(provider_cooldown_set "$provider" "${GOBLIN_P_ERRMSG:-}")"
-  log "  #$pr: $provider hit its usage limit — resting it until $(date -r "$until" '+%H:%M')"
+  log "  #$pr: $provider hit its usage limit — resting it until $(fmt_epoch "$until" '+%H:%M')"
   alt="$(providers_pick)" || alt=""
   if [ -z "$alt" ] || [ "$alt" = "$provider" ]; then
     [ -z "$ONLY_PR" ] && { ENGINE_STOP=quota; ENGINE_STOP_PROVIDER="$provider"; }
