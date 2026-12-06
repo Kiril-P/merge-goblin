@@ -426,6 +426,45 @@ The model never touches GitHub. It can read the checkout (nothing writable, no n
 State lives in `~/.goblin/`: `config.json`, `events.jsonl` (history and spend), `ledger`
 (what's been reviewed), `repos/` (scratch clones), `goblin.log`.
 
+## Running it on a Linux server
+
+The engine also runs headless on Linux (tested on Ubuntu 24.04, arm64), so an always-on
+box can do the reviewing instead of a laptop. No menu bar app there; everything else is
+the same CLI.
+
+```bash
+git clone https://github.com/Kiril-P/merge-goblin.git && cd merge-goblin
+./install.sh                 # same installer; the schedule is a systemd user timer
+loginctl enable-linger "$USER"   # keep the timer running when nobody is logged in
+goblin doctor
+```
+
+- **Scheduler:** `~/.config/systemd/user/goblin.timer` runs `goblin run --scheduled` every
+  `intervalSeconds`. `goblin off` disables it (survives reboots), `goblin on` turns it back
+  on. The service gets the installer's `PATH`, so it finds the same AI CLIs you do.
+- **Notifications:** none on Linux. Read `goblin status`, `goblin jobs` and the log.
+- **Codex confinement on Ubuntu 24.04:** codex sandboxes commands with its own bundled
+  bubblewrap, and Ubuntu's `kernel.apparmor_restrict_unprivileged_userns=1` stops it
+  (`bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted`). Allow user namespaces
+  for that one binary with an AppArmor profile, then re-run `./tests/run.sh codex`:
+
+  ```
+  # /etc/apparmor.d/codex-bwrap   (load: sudo apparmor_parser -r /etc/apparmor.d/codex-bwrap)
+  abi <abi/4.0>,
+  include <tunables/global>
+  profile codex-bwrap <path to codex>/vendor/<triple>/codex-resources/bwrap flags=(unconfined) {
+    userns,
+  }
+  ```
+
+  On Linux the Goblin's permission profile also lets the sandbox read codex's own install
+  directory (the sandbox re-runs codex's binary inside the jail), and nothing else of yours.
+  Keep `GOBLIN_HOME` out of `/tmp`: there, a grant inside the denied temp dir stays denied,
+  so reviews fall back to the unconfined `--sandbox read-only` (and the log says so).
+- **Cursor:** `curl https://cursor.com/install -fsS | bash` ships a linux/arm64 build.
+  Sign it in with `NO_OPEN_BROWSER=1 cursor-agent login` and open the printed link on any
+  device.
+
 ## Uninstall
 
 ```bash
@@ -435,8 +474,9 @@ State lives in `~/.goblin/`: `config.json`, `events.jsonl` (history and spend), 
 
 ## Notes
 
-- **macOS only** (uses `launchd`; the app needs macOS 14+). The engine is Bash 3.2 + `jq` +
-  `gh`; the app is Swift with no third-party packages.
+- **macOS, or headless on Linux** (see [Running it on a Linux server](#running-it-on-a-linux-server);
+  the app needs macOS 14+). The engine is Bash 3.2 + `jq` + `gh`; the app is Swift with no
+  third-party packages.
 - **He posts under your GitHub account.** Subscription CLIs have no bot identity, so every
   artifact is labelled and disclaims being your review. He never approves or requests
   changes unless you explicitly opt in twice.

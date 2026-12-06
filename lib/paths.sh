@@ -49,6 +49,12 @@ goblin_agent_label() {
 }
 AGENT_LABEL="$(goblin_agent_label)"
 AGENT_PLIST="$HOME/Library/LaunchAgents/${AGENT_LABEL}.plist"
+# Off macOS the schedule is a systemd user timer instead (lib/agent.sh). AGENT_PLIST then
+# names the timer unit, so "is a schedule installed" stays one file test everywhere.
+AGENT_UNIT="$GOBLIN_SLUG"
+if [ "$(uname -s)" != "Darwin" ]; then
+  AGENT_PLIST="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/${AGENT_UNIT}.timer"
+fi
 
 
 goblin_ensure_dirs() {

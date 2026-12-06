@@ -174,7 +174,12 @@ doctor_agent() {
   fi
   # launchd cannot read these folders (macOS privacy), so a schedule whose engine
   # lives in one of them loads fine and then silently never runs.
-  local engine; engine="$(plutil -extract EnvironmentVariables.GOBLIN_APP raw "$AGENT_PLIST" 2>/dev/null)"
+  local engine=""
+  if goblin_is_mac; then
+    engine="$(plutil -extract EnvironmentVariables.GOBLIN_APP raw "$AGENT_PLIST" 2>/dev/null)"
+  elif [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" != "yes" ]; then
+    _doc warn "scheduler" "stops when you log out (no lingering)" "loginctl enable-linger $(id -un)"
+  fi
   case "$engine" in
     "$HOME"/Documents/*|"$HOME"/Downloads/*|"$HOME"/Desktop/*)
       _doc fail "scheduler" "runs from $engine, which launchd cannot read" \
@@ -200,6 +205,7 @@ doctor_agent() {
 }
 
 doctor_menu() {
+  goblin_is_mac || return 0     # a headless server has no menu bar
   . "$LIB_DIR/app.sh"
   if [ -x "$(app_exec_path)" ]; then
     _doc ok "menu bar app" "installed — run: $GOBLIN_SLUG ui"
@@ -219,7 +225,8 @@ doctor_menu() {
 
 doctor_state() {
   local free
-  free="$(df -g "$HOME" 2>/dev/null | awk 'NR==2 {print $4}')"
+  # -k everywhere (macOS df has -g, GNU df does not), converted to whole GB
+  free="$(df -Pk "$HOME" 2>/dev/null | awk 'NR==2 {printf "%d", $4 / 1048576}')"
   if [ -n "$free" ] && [ "$free" -lt 5 ] 2>/dev/null; then
     _doc warn "disk" "${free}GB free — clones need room" "free some space"
   else
@@ -237,7 +244,7 @@ doctor_state() {
   fi
   local last; last="$(cat "$STATUS" 2>/dev/null | jq -r '.lastRunFinished // 0' 2>/dev/null)"
   if [ "${last:-0}" -gt 0 ] 2>/dev/null; then
-    _doc ok "last run" "$(date -r "$last" '+%Y-%m-%d %H:%M')"
+    _doc ok "last run" "$(fmt_epoch "$last" '+%Y-%m-%d %H:%M')"
   else
     _doc ok "last run" "never"
   fi

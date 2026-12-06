@@ -189,7 +189,7 @@ providers_models() {
   case " $GOBLIN_PROVIDERS " in *" $name "*) ;; *) echo '[]'; return 2 ;; esac
   cache="$GOBLIN_HOME/models-$name.json"
   if [ "$refresh" != "--refresh" ] && [ -f "$cache" ]; then
-    age=$(( $(now_epoch) - $(stat -f %m "$cache" 2>/dev/null || echo 0) ))
+    age=$(( $(now_epoch) - $(file_mtime "$cache" || echo 0) ))
     if [ "$age" -lt 86400 ] && jq -e 'length > 0' "$cache" >/dev/null 2>&1; then cat "$cache"; return 0; fi
   fi
   providers_load

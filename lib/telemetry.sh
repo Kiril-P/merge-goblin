@@ -69,7 +69,7 @@ telemetry_disable() {
 telemetry_send() {
   telemetry_on || return 0
   local body os
-  os="$(sw_vers -productVersion 2>/dev/null | cut -d. -f1)"
+  if goblin_is_mac; then os="$(sw_vers -productVersion 2>/dev/null | cut -d. -f1)"; else os="linux"; fi
   body="$(printf '%s' "$1" | jq -c --arg id "$(telemetry_id)" --arg v "$GOBLIN_VERSION" \
     --arg os "${os:-}" --arg arch "$(uname -m)" \
     '{schema:1, id:$id, version:$v, os:$os, arch:$arch} + .' 2>/dev/null)" || return 0
@@ -153,7 +153,7 @@ telemetry_settings_json() {
 telemetry_daily() {
   telemetry_on || return 0
   local now last; now="$(now_epoch)"
-  last="$(stat -f %m "$TELEMETRY_DAILY_STAMP" 2>/dev/null || echo 0)"
+  last="$(file_mtime "$TELEMETRY_DAILY_STAMP" || echo 0)"
   [ $((now - last)) -ge 72000 ] || return 0
   mkdir -p "$GOBLIN_HOME" 2>/dev/null; : > "$TELEMETRY_DAILY_STAMP"
   local since=$(( last > 0 ? last : now - 86400 )) p

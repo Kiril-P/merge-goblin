@@ -27,6 +27,12 @@ t()  { # t <name> <command...>
     sed 's/^/      /' /tmp/goblin-test-out | head -6
   fi
 }
+# tm <name> <command...> — a test of something only macOS has (the app bundle, launchd,
+# login items). Skipped, and said so, everywhere else.
+tm() {
+  if [ "$(uname -s)" = "Darwin" ]; then t "$@"; return; fi
+  case "$1" in *"$FILTER"*) printf '  - %s (macOS only, skipped)\n' "$1" ;; esac
+}
 eq() { # eq <expected> <actual> [label]
   if [ "$1" = "$2" ]; then return 0; fi
   echo "expected: '$1'"; echo "actual:   '$2'"; return 1
@@ -559,7 +565,7 @@ test_security_tests_are_still_registered() {
     # `name() {` or a subshell body, `name() (`
     grep -qE "^${t}\(\) [{(]" "$ROOT/tests/run.sh" \
       || { echo "security test removed: $t"; return 1; }
-    grep -qE "^t .*[\"' ]${t}\$" "$ROOT/tests/run.sh" \
+    grep -qE "^tm? .*[\"' ]${t}\$" "$ROOT/tests/run.sh" \
       || { echo "security test defined but not registered with the runner: $t"; return 1; }
   done
   teardown
@@ -907,6 +913,24 @@ test_provider_models_are_a_list_of_real_choices() {
     [ -s "$GOBLIN_HOME/models-codex.json" ] || { echo "a good list was not cached"; return 1; }
   fi
   "$G" provider models nope >/dev/null 2>&1; eq 2 "$?" || return 1
+  review_env_done
+}
+
+test_agent_linux_timer_points_at_this_engine() {
+  # Off macOS the schedule is a systemd user timer: the service must run THIS engine
+  # with this GOBLIN_HOME, and the timer must use the configured interval.
+  [ "$(uname -s)" = "Darwin" ] && return 0
+  review_env
+  local fakehome; fakehome="$(mktemp -d)"
+  jq '.intervalSeconds = 420' "$GOBLIN_HOME/config.json" > "$GOBLIN_HOME/c.tmp" && mv "$GOBLIN_HOME/c.tmp" "$GOBLIN_HOME/config.json"
+  HOME="$fakehome" XDG_CONFIG_HOME="$fakehome/.config" PATH="$ROOT/tests/fixtures/bin:$PATH" \
+    SD_FAKE_ACTIVE=1 "$G" agent install >/dev/null 2>&1
+  local d="$fakehome/.config/systemd/user"
+  [ -f "$d/goblin.service" ] && [ -f "$d/goblin.timer" ] || { echo "units not written"; ls -R "$fakehome"; return 1; }
+  grep -q "$ROOT/bin/goblin" "$d/goblin.service" || { echo "service does not run this engine"; return 1; }
+  grep -q "GOBLIN_HOME=$GOBLIN_HOME" "$d/goblin.service" || { echo "service lacks GOBLIN_HOME"; return 1; }
+  grep -q "OnUnitActiveSec=420" "$d/goblin.timer" || { echo "interval not used"; return 1; }
+  rm -rf "$fakehome"
   review_env_done
 }
 
@@ -2041,16 +2065,16 @@ t "update: version compare"              test_update_version_compare
 t "update: flag clears after upgrade"    test_update_flag_does_not_outlive_the_upgrade
 t "update: throttled, silent offline"    test_update_check_is_throttled_and_silent_when_offline
 t "update: check asks releases from the app" test_update_check_asks_releases_when_running_from_the_app
-t "update install: happy path swaps the app" test_update_install_happy_path_swaps_the_bundle
-t "update install: checksum mismatch refused" test_update_install_refuses_a_checksum_mismatch
-t "update install: older or equal refused" test_update_install_refuses_an_older_or_equal_version
-t "update install: prerelease refused"   test_update_install_refuses_a_prerelease
-t "update install: signing team enforced" test_update_install_checks_the_signing_team
-t "update install: other app refused"    test_update_install_refuses_a_different_app
-t "update install: waits for a review"   test_update_install_waits_for_a_running_review
-t "update install: source install left to git" test_update_install_leaves_a_source_install_to_git
-t "update install: interrupted swap rolls back" test_update_install_puts_the_old_app_back_if_interrupted
-t "update install: argv contract with the app" test_update_install_contract_with_the_app
+tm "update install: happy path swaps the app" test_update_install_happy_path_swaps_the_bundle
+tm "update install: checksum mismatch refused" test_update_install_refuses_a_checksum_mismatch
+tm "update install: older or equal refused" test_update_install_refuses_an_older_or_equal_version
+tm "update install: prerelease refused"   test_update_install_refuses_a_prerelease
+tm "update install: signing team enforced" test_update_install_checks_the_signing_team
+tm "update install: other app refused"    test_update_install_refuses_a_different_app
+tm "update install: waits for a review"   test_update_install_waits_for_a_running_review
+tm "update install: source install left to git" test_update_install_leaves_a_source_install_to_git
+tm "update install: interrupted swap rolls back" test_update_install_puts_the_old_app_back_if_interrupted
+tm "update install: argv contract with the app" test_update_install_contract_with_the_app
 t "goblin: voice covers all verdicts"    test_goblin_voice_covers_every_verdict
 t "goblin: legacy markers matched"       test_legacy_markers_still_recognised
 t "render: counts never empty"           test_render_counts_is_never_empty
@@ -2072,7 +2096,7 @@ t "inbox: counts and shape"              test_inbox_counts_and_shape
 t "inbox: hides everything not waiting"  test_inbox_hides_everything_not_waiting
 t "inbox: human reviewer detection"      test_human_reviewer_detection
 t "inbox: own review counts as human"    test_our_own_manual_review_counts_as_human
-t "agent: start survives bootout race" test_agent_start_survives_the_bootout_race
+tm "agent: start survives bootout race" test_agent_start_survives_the_bootout_race
 t "bar: stale failures are not faults" test_stale_failures_do_not_mark_the_icon_broken
 t "bar: glyph decision table"            test_bar_glyph_decision_table
 t "panel: contract matches the app"      test_panel_contract_matches_the_app
@@ -2095,7 +2119,8 @@ t "review: interrupted job reported"        test_review_interrupted_job_is_repor
 t "review: model override is not persisted" test_review_provider_override_is_not_persisted
 t "provider: list --json matches the app"   test_provider_list_json_is_the_shape_the_app_decodes
 t "provider: models are real choices"      test_provider_models_are_a_list_of_real_choices
-t "agent: install points at this engine"   test_agent_install_points_at_this_engine
+tm "agent: install points at this engine"   test_agent_install_points_at_this_engine
+t "agent: linux timer points at this engine" test_agent_linux_timer_points_at_this_engine
 t "engine: checkout survives a deleted branch" test_checkout_works_after_the_branch_is_deleted
 t "engine: a PR cannot rewrite its reviewer's rules" test_pr_cannot_rewrite_its_reviewers_rules
 t "refute: drops, downgrades, never upgrades" test_refute_apply_drops_downgrades_and_never_upgrades
@@ -2158,7 +2183,7 @@ t "mine: newer held review replaces older" test_a_newer_held_review_replaces_the
 t "status: no emoji in the description"    test_commit_status_has_no_emoji
 t "fixed: only what the model says is fixed" test_fixed_prior_is_kept_and_prompted
 t "lock: a dead run's lock clears at once"  test_a_dead_runs_lock_is_cleared_at_once
-t "login: open at login checked and fixed"  test_open_at_login_is_checked_and_fixed
+tm "login: open at login checked and fixed"  test_open_at_login_is_checked_and_fixed
 t "help: prints, runs nothing"             test_help_runs_nothing
 
 . "$ROOT/tests/states_test.sh"
