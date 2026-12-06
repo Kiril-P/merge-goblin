@@ -1,55 +1,60 @@
 ---
 name: goblin-rounds
-description: Run Merge Goblin review rounds on a pull request until it is clean and mergeable, on Kiril's server (t3vps), never on the Mac. Use when Kiril says "goblin rounds", "run goblins", "get goblins to review", "goblin it", "review until clean", or asks to get a PR merge-ready. If he also says to merge ("then merge", "continue to merge", "merge when clean"), the rounds end with a merge.
+description: Run Merge Goblin review rounds on a pull request until it is clean and mergeable, on the user's always-on review server, never on their laptop. Use when the user says "goblin rounds", "run goblins", "get goblins to review", "goblin it", "review until clean", or asks to get a PR merge-ready. If they also say to merge ("then merge", "continue to merge", "merge when clean"), the rounds end with a merge.
 ---
 
 # Goblin rounds
 
 Goblins review a PR with Cursor or GPT models, a model from a different family fixes
 what they find, and they review again, until the PR is clean and mergeable. All of it
-runs on t3vps. The Mac only hands the PR over.
+runs on the review server. The laptop only hands the PR over.
 
-**Where am I?** If `~/.goblin/server` exists, you are the conductor on t3vps: follow
-**B**. Anywhere else (Kiril's Mac, another box): follow **A**.
+**Where am I?** If `~/.goblin/server` exists, you are the conductor on the server: follow
+**B**. Anywhere else (the user's laptop, another box): follow **A**.
 
-## A. Hand the PR to t3vps
+The hand-off settings are local, never in this file:
+`goblin config get .rounds.handoff` → `{environmentId, project, provider, model, effort,
+fallbackProvider}`. If `environmentId` is empty, tell the user to set it
+(`goblin config edit`) and stop.
 
-1. **Find the PR.** The one Kiril named, or the current branch's
+## A. Hand the PR to the server
+
+1. **Find the PR.** The one the user named, or the current branch's
    (`gh pr view --json url,number,headRefName`). No PR yet: open it first (normal
    rules: your own files only, a fresh branch from `origin/main`).
 2. **Make sure the server sees the latest code.** Commit and push your own finished
    work on the PR branch. Uncommitted changes that aren't yours: stop and ask.
-3. **Pick the mode from Kiril's words in this message.** `merge` only when he said to
-   merge. Otherwise `ready`.
+3. **Pick the mode from the user's words in this message.** `merge` only when they said
+   to merge. Otherwise `ready`.
 4. **Hand it over** with one `delegate_task` call:
    - `target`:
-     - `environmentId`: `73d7b591-7633-4eb3-94ba-cbf819aaf27f` (t3vps)
-     - `projectId`: the t3vps project titled `goblins` (`t3_project_list` with that
-       environmentId)
-     - `providerInstanceId`: `claudeGrowth`
-     - `model`: `claude-opus-5-5`
-     - `options`: `{effort: "high"}`
+     - `environmentId`: `handoff.environmentId`
+     - `projectId`: the project on that environment titled `handoff.project`
+       (`t3_project_list` with that environmentId)
+     - `providerInstanceId`: `handoff.provider`
+     - `model`: `handoff.model`
+     - `options`: `{effort: handoff.effort}`
    - `title`: `Goblins · <repo>#<n>`
    - `mode`: `async`
    - `task`: `Use the goblin-rounds skill as the conductor (section B). PR: <url>. Mode: <ready|merge>. Max rounds: 3.`
 
-   If growth is at its limit, use `claudeAgent` (the personal account) instead.
-5. **Tell Kiril in one line** that the goblins have it, then stop:
+   If that provider is at its limit, use `handoff.fallbackProvider` instead.
+5. **Tell the user in one line** that the goblins have it, then stop:
    - Don't push to that branch while they work.
    - Don't watch the PR yourself.
 6. **When the result arrives,** relay it as the conductor wrote it: the first line, then
    at most 6 bullets. In `merge` mode, once it says merged, remove your local worktree
-   and branch for that PR. If there are uncommitted changes, stop and tell Kiril
-   instead.
+   and branch for that PR. If there are uncommitted changes, stop and tell the
+   user instead.
 
-## B. Conduct the rounds (on t3vps)
+## B. Conduct the rounds (on the server)
 
 ### Setup
 - Work in `~/goblins/work/<owner>__<repo>-<n>`:
   - clone once into `~/goblins/repos/<owner>__<repo>`;
   - `git worktree add` the PR's head branch;
   - check it out with `gh pr checkout <n>` inside it.
-- Refuse PRs Kiril didn't author, unless the task names that PR explicitly.
+- Refuse PRs the user didn't author, unless the task names that PR explicitly.
 - **Author family:** read the PR's commit trailers (`gh pr view <n> --json commits`):
   - `Co-Authored-By: Claude…` → `claude`
   - Codex or GPT → `gpt`
@@ -102,12 +107,12 @@ runs on t3vps. The Mac only hands the PR over.
   - If a later round raises a declined finding again with no new evidence, decline it
     again. That alone doesn't block "clean".
   - If it comes back with new evidence, or two different reviewers both insist, stop
-    and ask Kiril.
+    and ask the user.
   - From round 2 on, a new blocker needs a realistic trigger. If it's contrived, treat
     it as a nit.
   - A reviewer that keeps arguing what a feature should *be* (naming, semantics, scope)
     is raising a product question. Stop and ask; don't redesign the PR.
-- **Stop and ask Kiril when:**
+- **Stop and ask the user when:**
   - a fix needs a product decision;
   - a fix would touch files outside the PR's purpose;
   - CI fails for reasons your changes didn't cause;
@@ -139,5 +144,5 @@ runs on t3vps. The Mac only hands the PR over.
    - First line: `CLEAN · <repo>#<n> · <k> rounds · <ready|merged>`, or
      `STOPPED · <repo>#<n> · <why>`.
    - Then at most 6 short bullets: what each round found and fixed, declined items,
-     and anything Kiril must do.
+     and anything the user must do.
    - Rename the thread to that first line.

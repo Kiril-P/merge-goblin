@@ -449,6 +449,10 @@ that `install.sh` links into their skills folders), and the PR goes to the serve
 | `rounds.models.<provider>` | `{}` | `{model, effort}` for rounds, e.g. `codex: {model: "gpt-6.2-sol", effort: "high"}` |
 | `rounds.blockAt` | `risk` | lowest severity that keeps a round from being clean |
 | `rounds.maxRounds` | `3` | |
+| `rounds.handoff` | empty | on the laptop: where the skill sends PRs. `environmentId` and `project` of the server in T3 Code, and the `provider`, `model`, `effort` and `fallbackProvider` its conductor runs on |
+
+The server is marked by an empty `~/.goblin/server` file; set `maxConcurrentJobs` to 1
+there so reviews queue instead of competing for its CPUs.
 
 ## Running it on a Linux server
 
