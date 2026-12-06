@@ -426,6 +426,30 @@ The model never touches GitHub. It can read the checkout (nothing writable, no n
 State lives in `~/.goblin/`: `config.json`, `events.jsonl` (history and spend), `ledger`
 (what's been reviewed), `repos/` (scratch clones), `goblin.log`.
 
+## Goblin rounds: review, fix, repeat until clean
+
+Tell any agent "run goblin rounds" (Claude Code or Codex, with the `goblin-rounds` skill
+that `install.sh` links into their skills folders), and the PR goes to the server. There:
+
+1. `goblin round <pr> --avoid claude,<author's family>` reviews it privately. Nothing is
+   posted. The reviewer is the first free one in `rounds.chain` (Cursor, then Codex),
+   skipping any that is resting after a usage limit.
+2. A model from a different family fixes the blockers and risks, runs the repo's checks
+   and pushes. GPT's findings are fixed by Claude; Cursor's by Codex.
+3. Repeat, at most `rounds.maxRounds` (3) times, until no blocker or risk is left.
+4. When CI is green, one `👺 Goblin rounds` comment sums it up: what was fixed, what was
+   declined and why, and leftover nits. Say "then merge" and it merges too.
+
+`goblin round` on its own prints one JSON object (`clean`, `reviewer`, `counts`,
+`findings`, `tried`), exits 3 when no reviewer is free, and discards its preview job.
+
+| key | default | |
+|---|---|---|
+| `rounds.chain` | `["cursor","codex"]` | reviewers, in order of preference |
+| `rounds.models.<provider>` | `{}` | `{model, effort}` for rounds, e.g. `codex: {model: "gpt-6.2-sol", effort: "high"}` |
+| `rounds.blockAt` | `risk` | lowest severity that keeps a round from being clean |
+| `rounds.maxRounds` | `3` | |
+
 ## Running it on a Linux server
 
 The engine also runs headless on Linux (tested on Ubuntu 24.04, arm64), so an always-on

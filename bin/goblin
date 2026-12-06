@@ -76,6 +76,8 @@ $GOBLIN_EMOJI $GOBLIN_NAME v$GOBLIN_VERSION — $GOBLIN_TAGLINE
   goblin review <ref> [--post]        review one PR (2456, owner/repo#2456 or a URL);
           [--repo S] [--focus F]      waits in preview until you post it (goblin post)
   goblin post <job> | cancel <job>    publish a waiting review / stop or discard one
+  goblin round <ref> [--avoid FAM]    one private review round for a fix loop, as JSON
+          [--chain cursor,codex]       (first free reviewer; see the goblin-rounds skill)
   goblin jobs [--json]                what has been asked for, newest first
   goblin run [--pr N] [--repo SLUG]   review now
           [--plan] [--force]       --plan = dry run (posts nothing)
@@ -114,6 +116,7 @@ case "$cmd" in
   jobs)     . "$LIB_DIR/engine.sh"; . "$LIB_DIR/review.sh"; cmd_jobs "$@" ;;
   job)      . "$LIB_DIR/engine.sh"; . "$LIB_DIR/review.sh"; cmd_job "$@" ;;
   resolve)  . "$LIB_DIR/engine.sh"; . "$LIB_DIR/review.sh"; cmd_resolve "$@" ;;
+  round)    . "$LIB_DIR/engine.sh"; . "$LIB_DIR/review.sh"; . "$LIB_DIR/round.sh"; cmd_round "$@" ;;
   migrate)  . "$LIB_DIR/migrate.sh";     cmd_migrate "$@" ;;
   inbox)    cmd_inbox "$@" ;;
   # `panel` is the menu bar app's settings channel — every write it makes goes

@@ -62,6 +62,7 @@ goblin_default_config() {
       "**/dist/**", "**/node_modules/**", "vendor/**"
     ]
   },
+  "rounds": { "chain": ["cursor", "codex"], "blockAt": "risk", "maxRounds": 3, "models": {} },
   "manualReviewMode": "preview",
   "maxConcurrentJobs": 2,
   "lastRepo": "",
