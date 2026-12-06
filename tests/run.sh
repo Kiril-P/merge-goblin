@@ -2195,6 +2195,13 @@ t "fail: says what happened and when"      test_a_failure_says_what_and_when
 t "pause: says how much and until when, dismissable" test_pauses_say_how_much_and_until_when
 t "fail: a timeout is called a timeout"     test_a_timeout_is_called_a_timeout
 
+. "$ROOT/tests/round_test.sh"
+t "round: private review, JSON for the loop" test_round_reviews_privately_and_reports
+t "round: an avoided family never reviews"  test_round_never_uses_an_avoided_family
+t "round: a resting reviewer is skipped"    test_round_skips_a_resting_reviewer
+t "round: blocking threshold"               test_round_blocking_threshold
+t "round: family of each model"             test_round_family_of_each_model
+
 . "$ROOT/tests/effort_test.sh"
 t "effort: reaches claude only when set"      test_effort_reaches_claude_only_when_set
 t "effort: an old claude is not given --effort" test_an_old_claude_without_effort_is_not_given_it

@@ -86,8 +86,8 @@ mkdir -p "$GOBLIN_HOME" "$APP" || { err "cannot create $GOBLIN_HOME"; exit 1; }
 # menu bar app carries its own copy of the engine inside the bundle.
 # ${APP:?} so an empty APP can never turn this into `rm -rf /lib`.
 rm -rf "${APP:?}/lib" "${APP:?}/bin" "${APP:?}/share" "${APP:?}/templates" \
-       "${APP:?}/app" "${APP:?}/app-tests"
-cp -R "$SRC/lib" "$SRC/bin" "$SRC/share" "$SRC/templates" "$APP/" 2>/dev/null
+       "${APP:?}/skills" "${APP:?}/app" "${APP:?}/app-tests"
+cp -R "$SRC/lib" "$SRC/bin" "$SRC/share" "$SRC/templates" "$SRC/skills" "$APP/" 2>/dev/null
 chmod +x "$APP/bin/$GOBLIN_SLUG"
 ok "app  → $APP"
 
@@ -100,6 +100,16 @@ case ":$PATH:" in
   *) warn "$BINDIR is not on your PATH — add to ~/.zshrc:"
      say  "        export PATH=\"\$HOME/.local/bin:\$PATH\"" ;;
 esac
+
+# Agent skills (goblin-rounds): linked into every agent's skills folder that exists, so
+# "run goblin rounds" works from Claude Code (any account) and Codex alike.
+for d in "$HOME/.claude/skills" "$HOME"/.claude-*/skills "$HOME/.agents/skills"; do
+  [ -d "$d" ] || continue
+  for s in "$APP"/skills/*/; do
+    [ -f "$s/SKILL.md" ] || continue
+    ln -sfn "${s%/}" "$d/$(basename "$s")" && ok "skill $(basename "$s") → $d"
+  done
+done
 
 # --- 4. config ------------------------------------------------------------
 . "$APP/lib/paths.sh"; . "$APP/lib/core.sh"; . "$APP/lib/config.sh"
