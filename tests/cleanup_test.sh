@@ -32,7 +32,7 @@ test_cleanup_removes_only_what_is_done() {
   eq "feat/pr-11" "$(printf '%s' "$out" | jq -r '.removed[0].branch')" || return 1
   [ -e "$WORK/acme__widgets-11" ] && { echo "merged worktree still there"; return 1; }
   [ -e "$WORK/notes-11" ] && { echo "merged PR's notes still there"; return 1; }
-  git -C "$CLONE" show-ref --verify --quiet refs/heads/feat/pr-11 && { echo "merged branch still there"; return 1; }
+  git -C "$CLONE" show-ref --verify --quiet refs/heads/feat/pr-11 && { echo "merged branch still there: $out"; git -C "$CLONE" worktree list; return 1; }
   git -C "$CLONE" worktree list | grep -q 'widgets-11' && { echo "clone still lists the worktree"; return 1; }
   # the rest stay, each with a reason
   local d; for d in 12 13 14; do
@@ -67,7 +67,7 @@ test_cleanup_force_takes_a_dirty_done_worktree() {
   echo "half-done" >> "$WORK/acme__widgets-13/a.txt"
   "$G" cleanup --work "$WORK" --force >/dev/null 2>&1 || return 1
   [ -e "$WORK/acme__widgets-13" ] && { echo "--force kept a closed PR's worktree"; return 1; }
-  git -C "$CLONE" show-ref --verify --quiet refs/heads/feat/pr-13 && { echo "branch kept"; return 1; }
+  git -C "$CLONE" show-ref --verify --quiet refs/heads/feat/pr-13 && { echo "branch kept: $out"; return 1; }
   [ -d "$WORK/acme__widgets-12" ] || { echo "--force removed a PR GitHub did not answer for"; return 1; }
   cleanup_env_done
 }

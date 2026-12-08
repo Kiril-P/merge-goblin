@@ -31,7 +31,7 @@ cmd_cleanup() {
   [ -n "$work" ] || work="$(cfg_get '.rounds.workDir' "$HOME/goblins/work")"
   [ -d "$work" ] || { jq -nc --arg w "$work" --argjson d "$dry" '{ok:true, dryRun:$d, removed:[], kept:[], freedKB:0, detail:($w + " does not exist")}'; return 0; }
 
-  local removed='[]' kept='[]' freed=0 d name owner repo n state common branch kb dirty
+  local removed='[]' kept='[]' freed=0 d name owner repo n state common main branch berr kb dirty
   for d in "$work"/*; do
     [ -e "$d" ] || [ -L "$d" ] || continue
     name="$(basename "$d")"
@@ -62,12 +62,22 @@ cmd_cleanup() {
     kb="$(du -sk "$d" 2>/dev/null | cut -f1)"; case "$kb" in ''|*[!0-9]*) kb=0 ;; esac
     branch="$(git -C "$d" symbolic-ref --quiet --short HEAD 2>/dev/null)"
     common="$(git -C "$d" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
+    # the clone this worktree belongs to: the first entry `worktree list` prints
+    main="$(git -C "$d" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p' | head -1)"
+    berr=""
     if [ "$dry" != true ]; then
-      if [ -n "$common" ] && [ "$(cd "$d" && git rev-parse --path-format=absolute --git-dir 2>/dev/null)" != "$common" ]; then
+      if [ -n "$common" ] && [ -n "$main" ] \
+         && [ "$(git -C "$d" rev-parse --path-format=absolute --git-dir 2>/dev/null)" != "$common" ]; then
         # a worktree: let its clone remove it, so the clone forgets it too
-        git --git-dir="$common" worktree remove --force "$d" >/dev/null 2>&1 || rm -rf "$d"
-        git --git-dir="$common" worktree prune >/dev/null 2>&1
-        [ -n "$branch" ] && git --git-dir="$common" branch -D "$branch" >/dev/null 2>&1
+        git -C "$main" worktree remove --force "$d" >/dev/null 2>&1 || rm -rf "$d"
+        git -C "$main" worktree prune >/dev/null 2>&1
+        if [ -n "$branch" ]; then
+          if ! berr="$(git -C "$main" branch -D "$branch" 2>&1 >/dev/null)"; then
+            [ -n "$berr" ] || berr="branch -D failed"
+          else
+            berr=""
+          fi
+        fi
       else
         rm -rf "$d"
       fi
@@ -75,7 +85,9 @@ cmd_cleanup() {
     fi
     freed=$((freed + kb))
     removed="$(printf '%s' "$removed" | jq -c --arg n "$name" --argjson pr "$n" --arg s "$(lc "$state")" \
-      --arg b "${branch:-}" --argjson kb "$kb" '. + [{name:$n, pr:$pr, state:$s, branch:(if $b == "" then null else $b end), kb:$kb}]')"
+      --arg b "${branch:-}" --argjson kb "$kb" --arg be "$berr" \
+      '. + [{name:$n, pr:$pr, state:$s, branch:(if $b == "" then null else $b end), kb:$kb}
+            + (if $be == "" then {} else {branchKept:$be} end)]')"
   done
   jq -nc --argjson r "$removed" --argjson k "$kept" --argjson f "$freed" --argjson d "$dry" \
     '{ok:true, dryRun:$d, removed:$r, kept:$k, freedKB:$f}'
