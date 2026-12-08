@@ -135,6 +135,7 @@ cmd_resolve() {
 
 cmd_review() {
   local ref="" repo="" mode="" force=false provider="" model="" effort="" focus=full detach=false json=false run_job=""
+  local verdict=false expect_head=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --repo)     repo="${2:-}"; shift $(( $# > 1 ? 2 : 1 )) ;;
@@ -148,6 +149,11 @@ cmd_review() {
       --detach)   detach=true; shift ;;
       --json)     json=true; shift ;;
       --run-job)  run_job="${2:-}"; shift $(( $# > 1 ? 2 : 1 )) ;;
+      # --verdict: this review decides whether a PR is clean (goblin round), so nothing
+      # may be left out of it: no findings cap, and findings already posted on the PR
+      # still count. --expect-head: review exactly this commit or nothing.
+      --verdict)  verdict=true; shift ;;
+      --expect-head) expect_head="${2:-}"; shift $(( $# > 1 ? 2 : 1 )) ;;
       -*) echo "goblin review: unknown option $1" >&2; return 2 ;;
       *)  ref="$1"; shift ;;
     esac
@@ -170,6 +176,9 @@ cmd_review() {
   if [ -n "$model" ]; then
     printf '%s' "$model" | grep -qE '^[A-Za-z0-9._:-]{1,64}$' || { ref_fail "$json" bad_option "that is not a model name."; return 2; }
   fi
+  if [ -n "$expect_head" ]; then
+    printf '%s' "$expect_head" | grep -qE '^[0-9a-fA-F]{7,40}$' || { ref_fail "$json" bad_option "--expect-head takes a commit sha."; return 2; }
+  fi
   if [ -n "$effort" ]; then
     # An effort belongs to a provider, so it needs one: the named one, else the configured one.
     local eprov="${provider:-$(cfg_get '.provider' claude)}"
@@ -185,10 +194,11 @@ cmd_review() {
   mkdir -p "$dir" || return 1
   job_write "$id" "$(jq -nc --arg id "$id" --arg repo "$REF_SLUG" --argjson n "$REF_NUM" \
     --arg mode "$mode" --arg prov "$provider" --arg model "$model" --arg effort "$effort" --arg focus "$focus" \
-    --argjson force "$force" --argjson at "$(now_epoch)" \
+    --argjson force "$force" --argjson at "$(now_epoch)" --argjson verdict "$verdict" --arg eh "$expect_head" \
     '{id:$id, repo:$repo, number:$n, title:"", url:("https://github.com/" + $repo + "/pull/" + ($n|tostring)),
       phase:"queued", mode:$mode, provider:$prov, model:$model, effort:$effort, focus:$focus, force:$force,
-      createdAt:$at}')"
+      createdAt:$at}
+     + (if $verdict then {verdict:true} else {} end) + (if $eh != "" then {expectHead:$eh} else {} end)')"
   cfg_set --arg r "$REF_SLUG" '.lastRepo = $r' 2>/dev/null || true
 
   if [ "$detach" = true ]; then
@@ -234,12 +244,20 @@ review_job_on_signal() {
   exit 130
 }
 
+# review_head_matches <head> <expected> — the same commit; <expected> may be abbreviated.
+review_head_matches() {
+  [ -n "$1" ] && [ -n "$2" ] || return 1
+  case "$(lc "$1")" in "$(lc "$2")"*) return 0 ;; esac
+  return 1
+}
+
 # review_run_job <id> — the worker. Foreground for the CLI, detached for the app.
 review_run_job() {
   local id="$1"
   GOBLIN_JOB_ID="$id"; GOBLIN_JOB_DIR="$(job_dir_of "$id")"
-  local slug number mode provider_ov model_ov effort_ov focus force
+  local slug number mode provider_ov model_ov effort_ov focus force verdict expect_head
   slug="$(job_get "$id" repo)"; number="$(job_get "$id" number)"
+  verdict="$(job_get "$id" verdict)"; expect_head="$(job_get "$id" expectHead)"
   mode="$(job_get "$id" mode)"; provider_ov="$(job_get "$id" provider)"
   model_ov="$(job_get "$id" model)"; effort_ov="$(job_get "$id" effort)"; focus="$(job_get "$id" focus)"; force="$(job_get "$id" force)"
   REVIEW_JOB_PR="$number"
@@ -287,10 +305,18 @@ review_run_job() {
     log "job $id: $provider has no \"$effort_ov\" effort, so this review uses its own"
     effort_ov=""
   fi
-  GOBLIN_CFG_OVERLAY="$(jq -nc --arg p "$provider" --arg m "$model_ov" --arg e "$effort_ov" \
+  # A verdict review (goblin round) answers "is this PR clean?". Two things that are right
+  # for a posted review make that answer false, so a verdict review turns them off:
+  #   * the findings cap (maxFindings) keeps the first N by severity; a finding it cuts
+  #     never reaches the fixer or the verdict;
+  #   * incremental review drops findings already posted on the PR and tells the model
+  #     not to repeat them, so a blocker posted earlier that still stands came back
+  #     "clean". Findings the author DECLINED stay out, as they do everywhere.
+  GOBLIN_CFG_OVERLAY="$(jq -nc --arg p "$provider" --arg m "$model_ov" --arg e "$effort_ov" --arg v "$verdict" \
     '{provider:$p} + ({providers:{($p):(
         (if $m != "" then {model:$m} else {} end) + (if $e != "" then {effort:$e} else {} end))}}
-      | if .providers[$p] == {} then del(.providers) else . end)')"
+      | if .providers[$p] == {} then del(.providers) else . end)
+      + (if $v == "true" then {maxFindings:500, incrementalReview:false} else {} end)')"
   export GOBLIN_CFG_OVERLAY
   job_write "$id" "$(jq -nc --arg p "$provider" '{providerUsed:$p}')"
 
@@ -298,6 +324,23 @@ review_run_job() {
   if ! gh_pr_meta "$slug" "$number" "$meta" || ! jq -e '.head' "$meta" >/dev/null 2>&1; then
     job_phase failed "$(jq -nc --arg s "$slug#$number" '{error:"not_found", errorDetail:($s + " was not found, or this account cannot see it.")}')"
     return 1
+  fi
+  # --expect-head: the caller just pushed this commit and wants IT reviewed. GitHub can
+  # lag a push by a few seconds, and a review of the old head is a verdict on code that
+  # is no longer the PR. Wait a little, then refuse rather than guess.
+  if [ -n "$expect_head" ]; then
+    local waited=0 step=5 wait_max got
+    wait_max="${GOBLIN_HEAD_WAIT_SECS:-60}"; [ "$wait_max" -lt "$step" ] && step="$wait_max"
+    got="$(jq -r '.head // ""' "$meta")"
+    while ! review_head_matches "$got" "$expect_head" && [ "$waited" -lt "$wait_max" ]; do
+      sleep "$step"; waited=$((waited + step))
+      gh_pr_meta "$slug" "$number" "$meta" >/dev/null 2>&1 && got="$(jq -r '.head // ""' "$meta")"
+    done
+    if ! review_head_matches "$got" "$expect_head"; then
+      job_phase failed "$(jq -nc --arg w "$expect_head" --arg g "$got" '{error:"stale_head", expectedHead:$w, head:$g,
+        errorDetail:("GitHub shows " + ($g[0:7]) + " as the head, not " + ($w[0:7]) + ". Push it, then review again.")}')"
+      return 1
+    fi
   fi
   local head title url base
   head="$(jq -r '.head' "$meta")"; title="$(jq -r '.title' "$meta")"

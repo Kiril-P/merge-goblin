@@ -596,6 +596,8 @@ engine_model_run() {
 engine_review_pr_locked() {
   local slug="$1" pr="$2" head="$3" title="$4" url="$5" base="$6" provider="$7" last_sha="$8"
   local work="$RUNTMP/pr-$pr-$$"; rm -rf "$work"; mkdir -p "$work/raw"
+  # the provider sets these per run; a failure before it runs must not log the last PR's
+  GOBLIN_P_TOKENS_IN=""; GOBLIN_P_TOKENS_OUT=""; GOBLIN_P_DURATION_MS=""
 
   log "  #$pr: reviewing ($title)"
   status_set "$(jq -nc --arg a "reviewing #$pr — $title" '{state:"reviewing",activity:$a}')"
@@ -622,6 +624,13 @@ engine_review_pr_locked() {
   local checkout=""
   if engine_checkout "$slug" "$pr" "$repo_dir"; then checkout="$repo_dir"
   else log "  #$pr: no local checkout (reviewing from diff only)"; fi
+  # What the reviewer could NOT see, for a verdict to report (goblin round): no checkout
+  # means it read the diff alone; a truncated diff or files GitHub would not diff mean
+  # it saw part of the change.
+  ENGINE_SAW_CHECKOUT=false; [ -n "$checkout" ] && ENGINE_SAW_CHECKOUT=true
+  ENGINE_DIFF_TRUNCATED=false
+  grep -q '^\[diff truncated at ' "$work/diff.txt" 2>/dev/null && ENGINE_DIFF_TRUNCATED=true
+  ENGINE_FILES_NO_DIFF="$(jq '[.[] | select(.patch == null)] | length' "$work/files.json" 2>/dev/null)"
 
   # 3. context: PR meta, ticket, findings already posted
   gh_pr_meta "$slug" "$pr" "$work/pr.json" \
@@ -737,8 +746,14 @@ engine_save_preview() {
   cp "$prior_json" "$out/prior.json" 2>/dev/null || echo '[]' > "$out/prior.json"
   jq -nc --arg slug "$slug" --argjson pr "$pr" --arg head "$head" --arg base "$base" \
      --arg title "$title" --arg url "$url" --arg provider "$provider" --arg model "$model" \
-     --argjson cost "${cost:-0}" '{slug:$slug, pr:$pr, head:$head, base:$base, title:$title,
-       url:$url, provider:$provider, model:$model, costUsd:$cost}' > "$out/meta.json"
+     --argjson cost "${cost:-0}" --arg co "${ENGINE_SAW_CHECKOUT:-}" --arg tr "${ENGINE_DIFF_TRUNCATED:-}" \
+     --arg nd "${ENGINE_FILES_NO_DIFF:-0}" --arg ti "${GOBLIN_P_TOKENS_IN:-0}" --arg to "${GOBLIN_P_TOKENS_OUT:-0}" \
+     --arg ms "${GOBLIN_P_DURATION_MS:-0}" '
+       def num: tonumber? // 0;
+       {slug:$slug, pr:$pr, head:$head, base:$base, title:$title,
+       url:$url, provider:$provider, model:$model, costUsd:$cost,
+       sawCheckout:($co == "true"), diffTruncated:($tr == "true"), filesWithoutDiff:($nd | num),
+       tokensIn:($ti | num), tokensOut:($to | num), durationMs:($ms | num)}' > "$out/meta.json"
 
   # The file a human reads. `anchored` says whether GitHub will accept the comment on
   # a diff line; the rest ride in the body, exactly as they would if posted unedited.

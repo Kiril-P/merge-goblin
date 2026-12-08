@@ -2,6 +2,7 @@
 # Fake `claude` that returns one anchored finding, so the preview/post path has
 # something to edit. CLAUDE_FAKE_SLOW=<secs> makes it hang, for the cancel test.
 # CLAUDE_FAKE_PROMPT_OUT=<file> keeps the prompt it was given; CLAUDE_FAKE_ARGS_OUT its argv.
+# CLAUDE_FAKE_FINDINGS=<json array> replaces the findings it returns.
 case "${1:-}" in
   --version) echo "0.0.0-fake" ;;
   --help) [ -z "${CLAUDE_FAKE_NO_EFFORT:-}" ] && echo "  --effort <level>  Effort level for the current session" ;;
@@ -10,6 +11,13 @@ case "${1:-}" in
     if [ -n "${CLAUDE_FAKE_PROMPT_OUT:-}" ]; then cat > "$CLAUDE_FAKE_PROMPT_OUT"; else cat >/dev/null; fi
     [ -n "${CLAUDE_FAKE_ARGS_OUT:-}" ] && printf '%s\n' "$@" > "$CLAUDE_FAKE_ARGS_OUT"
     [ -n "${CLAUDE_FAKE_SLOW:-}" ] && sleep "$CLAUDE_FAKE_SLOW"
+    # CLAUDE_FAKE_FINDINGS=<json array>: return these findings instead of the default two.
+    if [ -n "${CLAUDE_FAKE_FINDINGS:-}" ]; then
+      jq -nc --argjson f "$CLAUDE_FAKE_FINDINGS" '{type:"result", is_error:false, num_turns:1, total_cost_usd:0.25,
+        usage:{input_tokens:1, output_tokens:1},
+        structured_output:{schema_version:1, summary:"Adds a widget.", suggested_verdict:"comment", findings:$f, intent_note:null}}'
+      exit 0
+    fi
     cat <<'JSON'
 {"type":"result","is_error":false,"num_turns":1,"total_cost_usd":0.25,
  "usage":{"input_tokens":1,"output_tokens":1},
