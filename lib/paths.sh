@@ -52,9 +52,14 @@ AGENT_PLIST="$HOME/Library/LaunchAgents/${AGENT_LABEL}.plist"
 # Off macOS the schedule is a systemd user timer instead (lib/agent.sh). AGENT_PLIST then
 # names the timer unit, so "is a schedule installed" stays one file test everywhere.
 AGENT_UNIT="$GOBLIN_SLUG"
-if [ "$(uname -s)" != "Darwin" ]; then
-  AGENT_PLIST="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/${AGENT_UNIT}.timer"
-fi
+# On Windows (Git Bash) it is a Task Scheduler task named AGENT_TASK, and AGENT_PLIST
+# names the bash launcher that task runs.
+AGENT_TASK="$GOBLIN_SHORT"
+case "$(uname -s)" in
+  Darwin) ;;
+  MINGW*|MSYS*|CYGWIN*) AGENT_PLIST="$GOBLIN_HOME/scheduled-run.sh" ;;
+  *) AGENT_PLIST="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/${AGENT_UNIT}.timer" ;;
+esac
 
 
 goblin_ensure_dirs() {

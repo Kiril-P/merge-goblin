@@ -333,7 +333,7 @@ test_agent_label_is_per_user() {
     *) echo "unexpected label: $AGENT_LABEL"; return 1 ;;
   esac
   case "$AGENT_LABEL" in
-    *kiril*|*Kiril*) [ "$(id -un)" = "kirilpetrovski" ] || { echo "hardcoded name leaked"; return 1; } ;;
+    *kiril*|*Kiril*) case "$(id -un)" in *kiril*|*Kiril*) ;; *) echo "hardcoded name leaked"; return 1 ;; esac ;;
   esac
   teardown
 }
@@ -919,7 +919,7 @@ test_provider_models_are_a_list_of_real_choices() {
 test_agent_linux_timer_points_at_this_engine() {
   # Off macOS the schedule is a systemd user timer: the service must run THIS engine
   # with this GOBLIN_HOME, and the timer must use the configured interval.
-  [ "$(uname -s)" = "Darwin" ] && return 0
+  case "$(uname -s)" in Darwin|MINGW*|MSYS*|CYGWIN*) return 0 ;; esac
   review_env
   local fakehome; fakehome="$(mktemp -d)"
   jq '.intervalSeconds = 420' "$GOBLIN_HOME/config.json" > "$GOBLIN_HOME/c.tmp" && mv "$GOBLIN_HOME/c.tmp" "$GOBLIN_HOME/config.json"
@@ -946,6 +946,64 @@ test_agent_install_points_at_this_engine() {
   grep -q "$ROOT/bin/goblin" "$plist" || { echo "plist does not point at this engine"; return 1; }
   grep -q "$GOBLIN_HOME" "$plist" || { echo "plist does not carry GOBLIN_HOME"; return 1; }
   ! grep -q "__[A-Z_]*__" "$plist" || { echo "unreplaced placeholder"; return 1; }
+  rm -rf "$fakehome"
+  review_env_done
+}
+
+test_agent_windows_task_runs_this_engine() {
+  # On Windows (Git Bash) the schedule is a Task Scheduler task. It must run THIS
+  # engine with this GOBLIN_HOME and the person's PATH, through a hidden console, at
+  # the configured interval, wrapped in schedulerWrapper when one is set; `agent
+  # status` must read the task's state back; a reinstall must keep a task that was
+  # turned off, off; and a task Windows refuses must fail the install.
+  review_env
+  local fakehome log win="$ROOT/tests/fixtures/windows/bin" bs='\'
+  fakehome="$(mktemp -d)"; log="$fakehome/ps.log"
+  jq '.intervalSeconds = 420 | .schedulerWrapper = "heavy"' "$GOBLIN_HOME/config.json" > "$GOBLIN_HOME/c.tmp" \
+    && mv "$GOBLIN_HOME/c.tmp" "$GOBLIN_HOME/config.json"
+  # Both: paths.sh reads the inherited PATH, then core.sh puts /usr/bin ahead of it.
+  local first="$win:$GOBLIN_PATH_FIRST"
+  HOME="$fakehome" GOBLIN_PATH_FIRST="$first" PATH="$win:$PATH" PS_FAKE_LOG="$log" "$G" agent install >/dev/null 2>&1 \
+    || { echo "install failed"; cat "$log" 2>/dev/null; return 1; }
+  local launcher="$GOBLIN_HOME/scheduled-run.sh"
+  [ -f "$launcher" ] || { echo "no launcher written"; ls -la "$GOBLIN_HOME"; return 1; }
+  bash -n "$launcher" || { echo "launcher is not valid bash"; cat "$launcher"; return 1; }
+  grep -q "$ROOT/bin/goblin" "$launcher" || { echo "launcher does not run this engine"; cat "$launcher"; return 1; }
+  grep -q "GOBLIN_HOME=$GOBLIN_HOME" "$launcher" || { echo "launcher lacks GOBLIN_HOME"; return 1; }
+  grep -q '^export PATH=' "$launcher" || { echo "launcher lacks PATH"; return 1; }
+  grep -q '^exec heavy .*run --scheduled' "$launcher" || { echo "wrapper not used"; cat "$launcher"; return 1; }
+  grep -q 'Register-ScheduledTask' "$log" || { echo "task not registered"; cat "$log"; return 1; }
+  grep -qx 'GOBLIN_TASK=Merge Goblin' "$log" || { echo "wrong task name"; cat "$log"; return 1; }
+  grep -qx 'GOBLIN_TASK_EVERY=420' "$log" || { echo "interval not used"; cat "$log"; return 1; }
+  grep -qx 'GOBLIN_TASK_OFF=' "$log" || { echo "a Ready task was registered off"; cat "$log"; return 1; }
+  grep -q 'conhost.exe' "$log" && grep -q -- '--headless' "$log" || { echo "console not hidden"; return 1; }
+  # the task gets the launcher's and bash's Windows paths, whole
+  local want_script; want_script="$(printf '%s\n' "C:/fake$launcher" | sed 's|/|\\|g')"
+  grep -qxF "GOBLIN_TASK_SCRIPT=$want_script" "$log" || { echo "launcher path wrong, want $want_script"; cat "$log"; return 1; }
+  grep -q "^GOBLIN_TASK_BASH=C:${bs}${bs}fake${bs}${bs}" "$log" || { echo "bash path not converted"; cat "$log"; return 1; }
+  local st
+  st="$(HOME="$fakehome" GOBLIN_PATH_FIRST="$first" PATH="$win:$PATH" PS_FAKE_STATE=Disabled "$G" agent status 2>/dev/null)"
+  grep -q 'disabled: yes' <<< "$st" || { echo "disabled task not seen: $st"; return 1; }
+  st="$(HOME="$fakehome" GOBLIN_PATH_FIRST="$first" PATH="$win:$PATH" "$G" agent status 2>/dev/null)"
+  grep -q 'running:  yes' <<< "$st" || { echo "ready task not seen: $st"; return 1; }
+  # reinstalling a task that was turned off keeps it off, and that is a success
+  : > "$log"
+  HOME="$fakehome" GOBLIN_PATH_FIRST="$first" PATH="$win:$PATH" PS_FAKE_LOG="$log" PS_FAKE_STATE=Disabled \
+    "$G" agent install >/dev/null 2>&1 || { echo "reinstall of an off task failed"; cat "$log"; return 1; }
+  grep -qx 'GOBLIN_TASK_OFF=1' "$log" || { echo "reinstall turned the task back on"; cat "$log"; return 1; }
+  # Windows refusing the task fails the install and leaves the live launcher as it was;
+  # refusing "off" is reported
+  local before; before="$(cat "$launcher")"
+  jq '.schedulerWrapper = "other-wrapper"' "$GOBLIN_HOME/config.json" > "$GOBLIN_HOME/c.tmp" \
+    && mv "$GOBLIN_HOME/c.tmp" "$GOBLIN_HOME/config.json"
+  HOME="$fakehome" GOBLIN_PATH_FIRST="$first" PATH="$win:$PATH" PS_FAKE_FAIL=Register-ScheduledTask \
+    "$G" agent install >/dev/null 2>&1 && { echo "a refused task reported success"; return 1; }
+  [ "$(cat "$launcher")" = "$before" ] || { echo "a refused reinstall changed the live launcher"; cat "$launcher"; return 1; }
+  [ ! -e "$launcher.new" ] || { echo "staged launcher left behind"; return 1; }
+  local offerr
+  offerr="$(HOME="$fakehome" GOBLIN_PATH_FIRST="$first" PATH="$win:$PATH" PS_FAKE_FAIL=Disable-ScheduledTask "$G" off 2>&1 >/dev/null)"
+  grep -q 'refused to turn off' <<< "$offerr" || { echo "a refused off was silent: $offerr"; return 1; }
+  eq false "$(jq -r .enabled "$GOBLIN_HOME/config.json")" "off still stops every run" || return 1
   rm -rf "$fakehome"
   review_env_done
 }
@@ -2121,6 +2179,7 @@ t "provider: list --json matches the app"   test_provider_list_json_is_the_shape
 t "provider: models are real choices"      test_provider_models_are_a_list_of_real_choices
 tm "agent: install points at this engine"   test_agent_install_points_at_this_engine
 t "agent: linux timer points at this engine" test_agent_linux_timer_points_at_this_engine
+t "agent: windows task runs this engine"    test_agent_windows_task_runs_this_engine
 t "engine: checkout survives a deleted branch" test_checkout_works_after_the_branch_is_deleted
 t "engine: a PR cannot rewrite its reviewer's rules" test_pr_cannot_rewrite_its_reviewers_rules
 t "refute: drops, downgrades, never upgrades" test_refute_apply_drops_downgrades_and_never_upgrades

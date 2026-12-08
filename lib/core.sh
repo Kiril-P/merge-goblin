@@ -16,6 +16,8 @@ now_epoch()      { date +%s; }
 # The engine runs on macOS (BSD date and stat) and, headless, on Linux (GNU), e.g. a
 # small always-on server. Everything that differs between the two goes through these.
 goblin_is_mac() { [ "$(uname -s)" = "Darwin" ]; }
+# Git Bash on Windows: GNU tools like Linux, but no systemd and no symlinks.
+goblin_is_windows() { case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) return 0 ;; esac; return 1; }
 if goblin_is_mac; then
   midnight_epoch() { date -v0H -v0M -v0S +%s; }
   tomorrow_epoch() { date -v+1d -v0H -v0M -v0S +%s; }

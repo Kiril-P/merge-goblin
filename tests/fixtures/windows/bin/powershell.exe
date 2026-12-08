@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Fake `powershell.exe` for the Windows scheduler (lib/agent.sh).
+#
+#   PS_FAKE_LOG    append the GOBLIN_TASK* values and the script of every call here
+#   PS_FAKE_STATE  what Get-ScheduledTask reports as the task's State (default Ready)
+#   PS_FAKE_FAIL   a cmdlet name: any script calling it fails, as Windows refusing would
+script="${*: -1}"
+if [ -n "${PS_FAKE_LOG:-}" ]; then
+  env | grep '^GOBLIN_TASK' | sort >> "$PS_FAKE_LOG"
+  printf '%s\n---\n' "$script" >> "$PS_FAKE_LOG"
+fi
+if [ -n "${PS_FAKE_FAIL:-}" ]; then
+  case "$script" in *"$PS_FAKE_FAIL"*) echo "Access is denied." >&2; exit 1 ;; esac
+fi
+case "$script" in
+  *Get-ScheduledTask*) printf '%s\r\n' "${PS_FAKE_STATE:-Ready}" ;;
+esac
+exit 0

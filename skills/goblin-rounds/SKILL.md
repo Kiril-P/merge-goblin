@@ -7,15 +7,20 @@ description: Run Merge Goblin review rounds on a pull request until it is clean 
 
 Goblins review a PR with Cursor or GPT models, a model from a different family fixes
 what they find, and they review again, until the PR is clean and mergeable. All of it
-runs on the review server. The laptop only hands the PR over.
+runs on a conductor box. The laptop only hands the PR over.
 
-**Where am I?** If `~/.goblin/server` exists, you are the conductor on the server: follow
-**B**. Anywhere else (the user's laptop, another box): follow **A**.
+There can be two conductor boxes: a preferred one that is fast but not always on (a
+desktop), and an always-on fallback (a small server). Rounds go to the preferred box
+whenever it is reachable: on a 2-CPU server a PR's rounds took a median 47 minutes
+(Dec 2026), and its link asked for approval mid-run.
+
+**Where am I?** If `~/.goblin/server` exists, you are on a conductor box: follow **B**
+here, even when the task was handed to another box. Anywhere else: follow **A**.
 
 The hand-off settings are local, never in this file:
-`goblin config get .rounds.handoff` → `{environmentId, project, provider, model, effort,
-fallbackProvider}`. If `environmentId` is empty, tell the user to set it
-(`goblin config edit`) and stop.
+`goblin config get .rounds.handoff` → `{preferEnvironmentId, environmentId, project,
+provider, providerByOwner, model, effort, fallbackProvider}`. If both environment ids are empty, tell the
+user to set them (`goblin config edit`) and stop.
 
 ## A. Hand the PR to the server
 
@@ -26,23 +31,33 @@ fallbackProvider}`. If `environmentId` is empty, tell the user to set it
    work on the PR branch. Uncommitted changes that aren't yours: stop and ask.
 3. **Pick the mode from the user's words in this message.** `merge` only when they said
    to merge. Otherwise `ready`.
-4. **Hand it over** with one `delegate_task` call:
+4. **Pick the box.** `t3_environment_links`: if `handoff.preferEnvironmentId` is set and
+   listed `reachable`, use it; if it is the environment you are on, there is no link to
+   check, it is reachable. Otherwise use `handoff.environmentId` (the always-on one).
+   If that is empty or not reachable either, tell the user no conductor box is on and
+   stop. Say which box in the one-line reply.
+5. **Hand it over** with one `delegate_task` call:
    - `target`:
-     - `environmentId`: `handoff.environmentId`
+     - `environmentId`: the box from step 4
      - `projectId`: the project on that environment titled `handoff.project`
        (`t3_project_list` with that environmentId)
-     - `providerInstanceId`: `handoff.provider`
+     - `providerInstanceId`: the `handoff.providerByOwner` entry whose key equals the
+       repo owner ignoring case, when there is one (an org whose work must stay on its
+       own account), else `handoff.provider`
      - `model`: `handoff.model`
      - `options`: `{effort: handoff.effort}`
    - `title`: `Goblins · <repo>#<n>`
    - `mode`: `async`
+   - `runtimeMode`: `full-access` when the link's `access` is `full-access` (or the box
+     is this one), so the conductor never stops to ask; leave it out otherwise
    - `task`: `Use the goblin-rounds skill as the conductor (section B). PR: <url>. Mode: <ready|merge>. Max rounds: 3.`
 
-   If that provider is at its limit, use `handoff.fallbackProvider` instead.
-5. **Tell the user in one line** that the goblins have it, then stop:
+   If that provider is at its limit, use `handoff.fallbackProvider` instead, but never
+   for an owner listed in `providerByOwner`: wait for its own account instead.
+6. **Tell the user in one line** that the goblins have it, then stop:
    - Don't push to that branch while they work.
    - Don't watch the PR yourself.
-6. **When the result arrives,** relay it as the conductor wrote it: the first line, then
+7. **When the result arrives,** relay it as the conductor wrote it: the first line, then
    at most 6 bullets. In `merge` mode, once it says merged, remove your local worktree
    and branch for that PR. If there are uncommitted changes, stop and tell the
    user instead.
@@ -54,13 +69,23 @@ nothing blocking is left. Never say it when that isn't true. Saying STOPPED with
 reason is always fine.
 
 ### Setup
+- **Account pin, before anything touches the repo:** take the owner from the PR URL in
+  the task. If `goblin config get .rounds.handoff.providerByOwner` has a key equal to it
+  ignoring case, and you are not running on that provider, don't clone, check out or
+  clean up. Hand the PR to that provider on this box (A, step 5, with this environment)
+  and stop.
 - `goblin cleanup` first. It removes the worktrees, branches and notes of PRs that are
   merged or closed, and keeps anything with uncommitted changes. Leftovers filled 18 GB
   of the disk by 2026-12-08.
-- Work in `~/goblins/work/<owner>__<repo>-<n>`:
-  - clone once into `~/goblins/repos/<owner>__<repo>`;
+- Work in `<rounds.workDir>/<owner>__<repo>-<n>` (default `~/goblins/work`):
+  - clone once into `<rounds.workDir>/../repos/<owner>__<repo>`;
   - `git worktree add` the PR's head branch;
   - check it out with `gh pr checkout <n>` inside it.
+- **On Windows** run `goblin` from Git Bash (`bash <install>/bin/goblin`). The Cursor
+  CLI installs as `.cmd`/`.ps1` launchers that Git Bash can't call by name and that
+  mangle long prompts, so `cursor-agent` must be a bash shim on `PATH` that runs the
+  newest `versions/*/node.exe index.js` directly. Wrap repo test suites in the box's
+  slot limiter if it has one (`heavy`).
 - Refuse PRs the user didn't author, unless the task names that PR explicitly.
 - **Author family:** read the PR's commit trailers (`gh pr view <n> --json commits`):
   - `Co-Authored-By: Claude…` → `claude`

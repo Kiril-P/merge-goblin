@@ -177,7 +177,8 @@ doctor_agent() {
   local engine=""
   if goblin_is_mac; then
     engine="$(plutil -extract EnvironmentVariables.GOBLIN_APP raw "$AGENT_PLIST" 2>/dev/null)"
-  elif [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" != "yes" ]; then
+  elif ! goblin_is_windows \
+       && [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" != "yes" ]; then
     _doc warn "scheduler" "stops when you log out (no lingering)" "loginctl enable-linger $(id -un)"
   fi
   case "$engine" in

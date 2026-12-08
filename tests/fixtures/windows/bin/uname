@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Fake `uname` that says Git Bash on Windows, so the Task Scheduler code runs on any CI.
+case "${1:-}" in
+  -m) echo x86_64 ;;
+  *)  echo MINGW64_NT-10.0-26200 ;;
+esac

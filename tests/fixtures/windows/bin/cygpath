@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Fake `cygpath -w <path>`: /a/b c/d → C:\fake\a\b c\d, a recognisable Windows-style path.
+[ "${1:-}" = "-w" ] && shift
+printf '%s\n' "C:/fake$1" | sed 's|/|\\|g'
