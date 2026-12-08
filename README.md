@@ -464,7 +464,7 @@ provider, hangs, and leftover worktrees. Read-only, and no titles, prompts or co
 | `rounds.fixTimeoutSecs` | `900` | `goblin fix` stops Codex after this long |
 | `rounds.ciTimeoutSecs` | `1800` | `goblin ci-wait` gives up after this long |
 | `rounds.workDir` | `~/goblins/work` | where `goblin cleanup` looks for PR worktrees |
-| `rounds.handoff` | empty | on the laptop: where the skill sends PRs. `environmentId` and `project` of the server in T3 Code, and the `provider`, `model`, `effort` and `fallbackProvider` its conductor runs on |
+| `rounds.handoff` | empty | on the laptop: where the skill sends PRs. `preferEnvironmentId` is the fast box used whenever T3 Code lists it reachable, `environmentId` the always-on fallback; `project` is the T3 Code project titled the same on both, and `provider`, `model`, `effort` and `fallbackProvider` are what the conductor runs on |
 
 The server is marked by an empty `~/.goblin/server` file; set `maxConcurrentJobs` to 1
 there so reviews queue instead of competing for its CPUs.
