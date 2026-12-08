@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Fake gh for `goblin cleanup`: answers `gh pr view <n> --repo <slug> --json state -q .state`
+# from CLEANUP_FAKE_STATES, a space-separated list of <n>=<STATE> (e.g. "11=MERGED 12=OPEN").
+# A PR not in the list fails like an unreachable GitHub. Every call is logged.
+[ -n "${CLEANUP_FAKE_LOG:-}" ] && printf '%s\n' "$*" >> "$CLEANUP_FAKE_LOG"
+if [ "${1:-}" = pr ] && [ "${2:-}" = view ]; then
+  n="${3:-}"
+  for kv in ${CLEANUP_FAKE_STATES:-}; do
+    [ "${kv%%=*}" = "$n" ] && { printf '%s\n' "${kv#*=}"; exit 0; }
+  done
+  echo "could not resolve to a PullRequest" >&2
+  exit 1
+fi
+echo "fake gh: unexpected call: $*" >&2
+exit 9

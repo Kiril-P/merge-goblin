@@ -49,7 +49,14 @@ fallbackProvider}`. If `environmentId` is empty, tell the user to set it
 
 ## B. Conduct the rounds (on the server)
 
+A verdict of CLEAN is a promise that every commit on the PR's head was reviewed and
+nothing blocking is left. Never say it when that isn't true. Saying STOPPED with the
+reason is always fine.
+
 ### Setup
+- `goblin cleanup` first. It removes the worktrees, branches and notes of PRs that are
+  merged or closed, and keeps anything with uncommitted changes. Leftovers filled 18 GB
+  of the disk by 2026-12-08.
 - Work in `~/goblins/work/<owner>__<repo>-<n>`:
   - clone once into `~/goblins/repos/<owner>__<repo>`;
   - `git worktree add` the PR's head branch;
@@ -60,52 +67,94 @@ fallbackProvider}`. If `environmentId` is empty, tell the user to set it
   - Codex or GPT → `gpt`
   - Cursor → `cursor`
   - none → `unknown`
+- Read the repo's AGENTS.md or CLAUDE.md once, and the PR description. You are the only
+  one who knows the PR's intent, so you judge the findings against it.
 
 ### A round
-1. **Review,** rotating reviewers so the rounds see a range of models:
+1. **Review the commit that is on the branch now:**
    ```bash
-   goblin round <owner/repo#n> --avoid claude,<author family> --chain <order>
+   goblin round <owner/repo#n> --round <k> --expect-head "$(git -C <worktree> rev-parse HEAD)" \
+     --avoid claude,<author family> --chain <order>
    ```
-   - Odd rounds: `--chain cursor,codex`.
-   - Even rounds: `--chain codex,cursor`.
+   - Round 1: `--chain codex,cursor`. Codex finds the most: 5.6 blocking findings a
+     round against Cursor's 1.3 (Dec 2026), so it goes first and the fixes land together.
+   - Round 2: `--chain cursor,codex`. Cursor checks the fixes, at half Codex's time.
+   - Round 3: `--chain codex,cursor` if the fixes since round 1 were large or touched
+     money, auth or data paths (one more Codex pass found real gaps there); otherwise
+     `--chain cursor,codex`.
 
-   It prints one JSON object (fields: `clean`, `reviewer`, `counts`, `findings`, `tried`):
-   - Claude is always avoided, because you fix.
-   - Exit 3 means no reviewer outside those families was free. Retry once with only
-     `--avoid claude`, and mention that the author's family reviewed.
-   - Exit 3 again: stop. Every reviewer is at its limit; report `tried`.
-2. **Clean?** If `clean` is true, go to **Finish**.
-3. **Pick the fixer,** never the reviewer's family:
-   - **GPT reviewed:** you fix (Claude).
-   - **Cursor's own model reviewed:** Codex fixes:
-     ```bash
-     codex exec -s workspace-write -C <worktree> "<findings JSON + the rules below>"
-     ```
-     The sandbox has no network, so you run the checks afterwards.
-     Then you check its diff before committing.
-4. **Fix.** For each finding at blocker or risk level:
-   - Check it against the code first.
+   It prints one JSON object. The fields you act on:
+   - `clean`: no blocker or risk finding (`rounds.blockAt`). Conventions, nits and
+     questions never block.
+   - `head`: the commit it reviewed. The verdict covers that commit only.
+   - `complete`: false when the reviewer had no checkout or the diff was cut short. Then
+     the review saw part of the change, so it can't make the PR clean. Say so and stop.
+   - `openThreads`: unresolved review threads on the PR (people's and bots'). Read them;
+     they are findings too.
+   - `findings`, `counts`, `reviewer`, `tried`, `tokens`, `durationSecs`.
+
+   Exit codes:
+   - 3: no reviewer outside those families was free. Retry once with only
+     `--avoid claude`, and mention that the author's family reviewed. Exit 3 again:
+     stop. Every reviewer is at its limit; report `tried`.
+   - 4: past the cap of 3 rounds. Stop and report what's left. `--past-cap` is only for
+     when the user asked for more rounds, or for the one check after a CI fix (Finish).
+   - 1 with `error: "stale_head"`: GitHub doesn't show your last push yet, or someone
+     else pushed. Look at `head`; if it isn't yours, stop and ask.
+2. **Clean and complete?** Go to **Finish**.
+3. **Triage.** For each finding at blocker or risk level, and each open thread:
+   - Check it against the code and the PR's intent first.
    - Real: fix it in the PR's intended case. Prefer the fix that deletes or narrows code.
    - Not real, or not worth it: **decline it** with a one-line reason in your notes.
    - Conventions: fix only when trivial. Nits: never in the loop; list them at the end.
-5. **Check.** Run the repo's own quick checks:
+   - "Verify on a device" can't be done here. List it as a device check for the user.
+4. **Fix.** Pick the fixer, never the reviewer's family:
+   - **GPT reviewed:** you fix (Claude).
+   - **Cursor's own model reviewed:** Codex fixes:
+     ```bash
+     goblin fix <worktree> --findings <round.json> --note "<what you declined and why; the PR's intent>"
+     ```
+     It runs `codex exec` with stdin closed and a 15-minute limit (exit 124 when it hits
+     it), never commits, and prints `{changed, diffStat, message, timedOut}`. Don't call
+     `codex exec` yourself: from a shell its stdin stays open and it waits on "Reading
+     additional input from stdin" until the tool limit. If you must, add `< /dev/null`
+     and `timeout 900`.
+   - Then check the diff yourself. Codex doesn't load path-scoped rules on its own
+     (e.g. a folder that bans an animation library), so look for rules next to the
+     changed files and run that folder's guard tests.
+5. **Check.** Run the repo's own quick checks for what changed:
    - Its AGENTS.md or CLAUDE.md says which (lint, typecheck, the tests for what you
-     touched).
-   - One heavy command at a time; the box has 2 CPUs.
+     touched). Only the tests for what you touched: checks were the biggest share of
+     round time (2.2 of 11 hours, Dec 2026).
+   - One heavy command at a time; the box has 2 CPUs and 12 GB. TypeScript on a big
+     repo needs `NODE_OPTIONS=--max-old-space-size=6144`.
+   - **Never pipe a check that gates a push.** `bun run check 2>&1 | tail -4 && git push`
+     pushes on red, because the pipe's exit is `tail`'s. Do this instead:
+     ```bash
+     bun run check > /tmp/check.log 2>&1; rc=$?; tail -20 /tmp/check.log; [ "$rc" -eq 0 ] && git push
+     ```
+     or `set -o pipefail` first.
    - Never boot simulators or emulators. If a check needs a device, skip it and say so.
 6. **Push.** Commit with a normal message (`Address goblin round <k>: …`, plus the
    attribution trailer), then `git push`. Never force-push. Never rebase. If the branch
-   is behind, merge `origin/<base>`.
+   is behind and must catch up, merge `origin/<base>` (see Finish for whether you must).
 7. Rename your thread `Goblins · <repo>#<n> · R<k>/3 · <what is left>`, then start the
-   next round.
+   next round with `--round <k+1>`.
 
 ### Rules
-- **At most 3 review rounds.** If round 3 still isn't clean, stop and report what's left.
-- **Clean** means no blocker and no risk finding (`rounds.blockAt`).
+- **At most 3 review rounds.** `goblin round` enforces it (exit 4).
+- **The verdict is bound to a commit.** CLEAN needs a clean, complete round whose
+  `head` is the PR's head when you finish. Two PRs were reported CLEAN in Dec 2026 with
+  a commit pushed after the last review (a test fix, a round-3 fix). Any commit after
+  the clean round needs another round, with one exception: a merge of the base branch
+  that touched none of the PR's files
+  (`git diff --name-only <clean head> HEAD` shares no file with `gh pr diff <n> --name-only`).
+  Say so in the report when you use it.
 - **No ping-pong:**
   - Keep a list of what you declined, with reasons.
   - If a later round raises a declined finding again with no new evidence, decline it
-    again. That alone doesn't block "clean".
+    again. Codex does this often. It doesn't block, but the verdict then says
+    `CLEAN (<n> declined)` and the report lists each one, so the user can disagree.
   - If it comes back with new evidence, or two different reviewers both insist, stop
     and ask the user.
   - From round 2 on, a new blocker needs a realistic trigger. If it's contrived, treat
@@ -121,28 +170,48 @@ fallbackProvider}`. If `environmentId` is empty, tell the user to set it
 - **Never** approve, never request changes, and never use `gh pr merge --admin`.
 
 ### Finish
-1. **Wait for CI** with one long command (it ends on its own):
+1. **Wait for CI on the head you'll report:**
    ```bash
-   ~/.claude/skills/babysit-pr/scripts/pr-wait <n> --repo <owner/repo> --until green
+   goblin ci-wait <owner/repo#n> --head "$(git -C <worktree> rev-parse HEAD)"
    ```
-   - Red CI caused by your changes: fix it. That doesn't use up a round.
+   It ends on its own (30 minutes at most) and prints `{state, failed, pending, head}`:
+   exit 0 green (or no checks), 1 red (`failed` names the checks), 124 out of time,
+   2 GitHub didn't answer. Don't use `pr-wait`; it once sat until the tool limit.
+   - Red CI caused by your changes: fix it, then run one more round on the new head
+     (`--past-cap` if this is past round 3). A CI fix is a commit like any other.
+   - Red for other reasons: stop and ask.
 2. **Post one PR comment** (`gh pr comment`), headed `👺 Goblin rounds`, with:
+   - the commit the verdict covers (short SHA);
    - rounds and reviewers (provider, model);
    - what was fixed, with commit links;
    - what was declined, and why;
-   - leftover nits.
+   - leftover nits and device checks.
 
    This is the only thing the rounds post on GitHub.
-3. **Mode `merge`:** merge only if the latest round is clean, CI is green, the PR is
-   mergeable, it isn't behind, and nothing waits on a required human review.
-   - Use `gh pr merge <n> --repo <owner/repo> --merge`. If the repo doesn't allow merge
-     commits, use `--squash`.
+3. **Mode `merge`:** merge only if the verdict is CLEAN on the current head, CI is green,
+   the PR is mergeable, no review thread is open, and nothing waits on a required human
+   review.
+   - **Behind the base:** if the repo requires up-to-date branches, merge `origin/<base>`,
+     push, and apply the verdict rule above. If it doesn't, being behind is fine when
+     `git merge-tree --write-tree origin/<base> HEAD` succeeds and GitHub's
+     `mergeStateStatus` is `CLEAN`.
+   - **Merge queue** (the repo has one when `gh pr merge` says so, or when the base
+     branch's rules list one): enqueue it,
+     ```bash
+     id=$(gh pr view <n> --repo <owner/repo> --json id -q .id)
+     gh api graphql -f query='mutation($id:ID!){enqueuePullRequest(input:{pullRequestId:$id}){mergeQueueEntry{position}}}' -f id="$id"
+     ```
+     then poll `gh pr view <n> --json state,mergedAt` every 2 minutes, for 45 minutes
+     at most. Report merged, or dequeued and why.
+   - No queue: `gh pr merge <n> --repo <owner/repo> --merge`. If the repo doesn't allow
+     merge commits, use `--squash`.
    - Otherwise report why it didn't merge.
-   - After merging, remove the server worktree.
+   - After merging, run `goblin cleanup`.
 4. **Mode `ready`:** report "ready to merge". Never merge.
 5. **Final message:**
-   - First line: `CLEAN · <repo>#<n> · <k> rounds · <ready|merged>`, or
+   - First line: `CLEAN · <repo>#<n> · <k> rounds · <sha7> · <ready|merged>`, with
+     `CLEAN (<n> declined)` when declines remain, or
      `STOPPED · <repo>#<n> · <why>`.
    - Then at most 6 short bullets: what each round found and fixed, declined items,
-     and anything the user must do.
+     device checks, and anything the user must do.
    - Rename the thread to that first line.
