@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Fake `codex` for `goblin fix`. Like the real one it reads stdin to EOF, so a fixer run
+# handed an open, never-closing stdin hangs here exactly as codex did on the server.
+#   CODEX_FAKE_ARGS_OUT    file: its argv, one per line
+#   CODEX_FAKE_PROMPT_OUT  file: the prompt it read
+#   CODEX_FAKE_SLOW        seconds to hang after reading
+#   CODEX_FAKE_EDIT        a path (relative to -C) it writes, as a fix would
+case "${1:-}" in
+  --version) echo "codex-cli 0.0.0-fake"; exit 0 ;;
+  exec) ;;
+  *) exit 0 ;;
+esac
+[ -n "${CODEX_FAKE_ARGS_OUT:-}" ] && printf '%s\n' "$@" > "$CODEX_FAKE_ARGS_OUT"
+dir=""; last=""
+while [ $# -gt 0 ]; do
+  case "$1" in -C) dir="$2"; shift 2 ;; -o) last="$2"; shift 2 ;; *) shift ;; esac
+done
+if [ -n "${CODEX_FAKE_PROMPT_OUT:-}" ]; then cat > "$CODEX_FAKE_PROMPT_OUT"; else cat > /dev/null; fi
+[ -n "${CODEX_FAKE_SLOW:-}" ] && sleep "$CODEX_FAKE_SLOW"
+[ -n "${CODEX_FAKE_EDIT:-}" ] && [ -n "$dir" ] && echo "fixed" > "$dir/$CODEX_FAKE_EDIT"
+[ -n "$last" ] && echo "fixed: src/a.js" > "$last"
+echo '{"type":"turn.completed","usage":{"input_tokens":10,"cached_input_tokens":0,"output_tokens":5}}'
+exit 0

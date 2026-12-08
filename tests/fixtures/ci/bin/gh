@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Fake `gh` for `goblin ci-wait`.
+#   CI_FAKE_DIR    checks-<n>.json is served on the n-th `gh pr checks` call; past the
+#                  last file the last one repeats; no file at all means "no checks
+#                  reported" (an error, as gh does). Call counts are kept here too.
+#   CI_FAKE_HEADS  head shas, one per `gh pr view` call (the last repeats)
+case "${1:-} ${2:-}" in
+  "pr view")
+    n=$(( $(cat "$CI_FAKE_DIR/views" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$CI_FAKE_DIR/views"
+    # shellcheck disable=SC2086
+    set -- ${CI_FAKE_HEADS:-aaaaaaa1111111}
+    [ "$n" -gt $# ] && n=$#
+    eval "printf '%s\n' \"\${$n}\""
+    exit 0 ;;
+  "pr checks")
+    n=$(( $(cat "$CI_FAKE_DIR/polls" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$CI_FAKE_DIR/polls"
+    while [ "$n" -gt 0 ] && [ ! -f "$CI_FAKE_DIR/checks-$n.json" ]; do n=$((n - 1)); done
+    if [ "$n" -eq 0 ]; then echo "no checks reported on the 'feature' branch" >&2; exit 1; fi
+    cat "$CI_FAKE_DIR/checks-$n.json"
+    exit 8 ;;   # gh exits 8 while checks are pending, JSON or not
+  "auth "*) exit 0 ;;
+esac
+exit 0
