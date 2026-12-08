@@ -164,9 +164,13 @@ if goblin_is_windows; then
     local cli="$GOBLIN_APP/bin/$GOBLIN_SLUG" interval wrap prev off=""
     interval="$(cfg_get '.intervalSeconds' 300)"
     case "$interval" in ''|*[!0-9]*) interval=300 ;; esac
+    # Task Scheduler repeats every 1 minute to 31 days; anything outside is clamped.
     [ "$interval" -lt 60 ] && interval=60
+    [ "$interval" -gt 2678400 ] && interval=2678400
     wrap="$(cfg_get '.schedulerWrapper' '')"
     mkdir -p "$(dirname "$AGENT_PLIST")" || return 1
+    # The new launcher goes live only once Windows accepts the task, so a refused
+    # reinstall leaves the running task with the launcher it had.
     {
       echo '#!/usr/bin/env bash'
       echo "# Written by '$GOBLIN_SLUG agent install'. Task Scheduler (\"$AGENT_TASK\") runs this every ${interval}s."
@@ -178,7 +182,7 @@ if goblin_is_windows; then
       else
         printf 'exec "$BASH" %q run --scheduled >> "$GOBLIN_HOME/scheduler.log" 2>&1\n' "$cli"
       fi
-    } > "$AGENT_PLIST" || return 1
+    } > "$AGENT_PLIST.new" || { rm -f "$AGENT_PLIST.new"; return 1; }
     # Re-installing (to apply a new interval or wrapper) must not undo `goblin off`.
     prev="$(_agent_state)"; [ "$prev" = "Disabled" ] && off=1
     GOBLIN_TASK_BASH="$(cygpath -w "$BASH")" GOBLIN_TASK_SCRIPT="$(cygpath -w "$AGENT_PLIST")" \
@@ -190,9 +194,14 @@ if goblin_is_windows; then
         $s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 2)
         if ($env:GOBLIN_TASK_OFF -eq "1") { $s.Enabled = $false }
         Register-ScheduledTask -TaskName $env:GOBLIN_TASK -Description $env:GOBLIN_TASK_DESC -Action $a -Trigger $t -Settings $s -Force | Out-Null' >/dev/null \
-      || { echo "Task Scheduler refused the task \"$AGENT_TASK\"" >&2; return 1; }
+      || { rm -f "$AGENT_PLIST.new"; echo "Task Scheduler refused the task \"$AGENT_TASK\"" >&2; return 1; }
+    mv -f "$AGENT_PLIST.new" "$AGENT_PLIST" || return 1
     [ -n "$off" ] && return 0   # registered, and still off as the person left it
     agent_running
+  }
+  # agent_remove — unregister the task (uninstall.sh), so Windows stops trying to run it.
+  agent_remove() {
+    _agent_ps 'Unregister-ScheduledTask -TaskName $env:GOBLIN_TASK -Confirm:$false -ErrorAction SilentlyContinue' >/dev/null
   }
 fi
 

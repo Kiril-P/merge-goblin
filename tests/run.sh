@@ -991,9 +991,15 @@ test_agent_windows_task_runs_this_engine() {
   HOME="$fakehome" GOBLIN_PATH_FIRST="$first" PS_FAKE_LOG="$log" PS_FAKE_STATE=Disabled \
     "$G" agent install >/dev/null 2>&1 || { echo "reinstall of an off task failed"; cat "$log"; return 1; }
   grep -qx 'GOBLIN_TASK_OFF=1' "$log" || { echo "reinstall turned the task back on"; cat "$log"; return 1; }
-  # Windows refusing the task fails the install, and refusing "off" fails `off`
+  # Windows refusing the task fails the install and leaves the live launcher as it was;
+  # refusing "off" is reported
+  local before; before="$(cat "$launcher")"
+  jq '.schedulerWrapper = "other-wrapper"' "$GOBLIN_HOME/config.json" > "$GOBLIN_HOME/c.tmp" \
+    && mv "$GOBLIN_HOME/c.tmp" "$GOBLIN_HOME/config.json"
   HOME="$fakehome" GOBLIN_PATH_FIRST="$first" PS_FAKE_FAIL=Register-ScheduledTask \
     "$G" agent install >/dev/null 2>&1 && { echo "a refused task reported success"; return 1; }
+  [ "$(cat "$launcher")" = "$before" ] || { echo "a refused reinstall changed the live launcher"; cat "$launcher"; return 1; }
+  [ ! -e "$launcher.new" ] || { echo "staged launcher left behind"; return 1; }
   local offerr
   offerr="$(HOME="$fakehome" GOBLIN_PATH_FIRST="$first" PS_FAKE_FAIL=Disable-ScheduledTask "$G" off 2>&1 >/dev/null)"
   grep -q 'refused to turn off' <<< "$offerr" || { echo "a refused off was silent: $offerr"; return 1; }

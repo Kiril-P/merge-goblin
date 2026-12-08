@@ -41,8 +41,9 @@ user to set them (`goblin config edit`) and stop.
      - `environmentId`: the box from step 4
      - `projectId`: the project on that environment titled `handoff.project`
        (`t3_project_list` with that environmentId)
-     - `providerInstanceId`: `handoff.providerByOwner[<repo owner>]` when set (an org
-       whose work must stay on its own account), else `handoff.provider`
+     - `providerInstanceId`: the `handoff.providerByOwner` entry whose key equals the
+       repo owner ignoring case, when there is one (an org whose work must stay on its
+       own account), else `handoff.provider`
      - `model`: `handoff.model`
      - `options`: `{effort: handoff.effort}`
    - `title`: `Goblins · <repo>#<n>`
@@ -68,6 +69,11 @@ nothing blocking is left. Never say it when that isn't true. Saying STOPPED with
 reason is always fine.
 
 ### Setup
+- **Account pin, before anything touches the repo:** take the owner from the PR URL in
+  the task. If `goblin config get .rounds.handoff.providerByOwner` has a key equal to it
+  ignoring case, and you are not running on that provider, don't clone, check out or
+  clean up. Hand the PR to that provider on this box (A, step 5, with this environment)
+  and stop.
 - `goblin cleanup` first. It removes the worktrees, branches and notes of PRs that are
   merged or closed, and keeps anything with uncommitted changes. Leftovers filled 18 GB
   of the disk by 2026-12-08.
@@ -81,9 +87,6 @@ reason is always fine.
   newest `versions/*/node.exe index.js` directly. Wrap repo test suites in the box's
   slot limiter if it has one (`heavy`).
 - Refuse PRs the user didn't author, unless the task names that PR explicitly.
-- **Account pin:** if `handoff.providerByOwner` names a provider for the PR's owner and
-  you are not running on it, don't start. Hand the PR to that provider on this box (A,
-  step 5, with this environment) and stop.
 - **Author family:** read the PR's commit trailers (`gh pr view <n> --json commits`):
   - `Co-Authored-By: Claude…` → `claude`
   - Codex or GPT → `gpt`

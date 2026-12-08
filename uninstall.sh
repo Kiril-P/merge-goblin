@@ -20,8 +20,10 @@ PURGE=false
 printf '\n  removing %s\n\n' "$GOBLIN_NAME"
 
 # scheduler: bootout AND clear the persistent disable override, so a later
-# reinstall isn't silently dead on arrival.
-if [ -f "$AGENT_PLIST" ] || launchctl print "gui/$(id -u)/$AGENT_LABEL" >/dev/null 2>&1; then
+# reinstall isn't silently dead on arrival. On Windows: unregister the task.
+if command -v agent_remove >/dev/null 2>&1; then
+  agent_remove && rm -f "$AGENT_PLIST" && echo "  ✓ scheduled task removed"
+elif [ -f "$AGENT_PLIST" ] || launchctl print "gui/$(id -u)/$AGENT_LABEL" >/dev/null 2>&1; then
   agent_stop
   launchctl enable "gui/$(id -u)/$AGENT_LABEL" 2>/dev/null || true
   rm -f "$AGENT_PLIST"

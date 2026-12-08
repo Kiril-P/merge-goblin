@@ -1,0 +1,11 @@
+# The engine is bash: a CRLF checkout (Git for Windows with core.autocrlf=true) breaks
+# every shebang and `source`. Keep scripts and the files they read LF everywhere.
+*.sh            text eol=lf
+bin/*           text eol=lf
+tests/fixtures/**/bin/* text eol=lf
+share/**        text eol=lf
+templates/**    text eol=lf
+skills/**       text eol=lf
+*.json          text eol=lf
+*.jq            text eol=lf
+*.py            text eol=lf

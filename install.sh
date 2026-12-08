@@ -121,12 +121,16 @@ for d in "$HOME/.claude/skills" "$HOME"/.claude-*/skills "$HOME/.agents/skills";
     if [ "$IS_WIN" = true ]; then
       # No symlinks: a copy, replaced whole on every install so it never goes stale.
       # Only a copy this installer made (it carries .goblin-managed) is replaced; a
-      # folder of the same name from anywhere else is set aside, never deleted.
+      # folder of the same name from anywhere else is moved out of the skills folders
+      # (where agents would still find it) into GOBLIN_HOME, never deleted.
       dest="$d/$(basename "$s")"
       if [ -e "$dest" ] && [ ! -f "$dest/.goblin-managed" ]; then
-        mv "$dest" "$dest.bak-$(date +%Y%m%d%H%M%S)" \
-          && warn "skill $(basename "$s"): kept your own copy as $dest.bak-…" \
-          || { err "skill $(basename "$s"): $dest exists and is not ours — left alone"; continue; }
+        bak="$GOBLIN_HOME/skill-backups/$(basename "$(dirname "$d")")-$(basename "$s")-$(date +%Y%m%d%H%M%S)"
+        if mkdir -p "$GOBLIN_HOME/skill-backups" && mv "$dest" "$bak"; then
+          warn "skill $(basename "$s"): your own copy in $d is kept at $bak"
+        else
+          err "skill $(basename "$s"): $dest exists and is not ours — left alone"; continue
+        fi
       fi
       rm -rf "${dest:?}"
       cp -R "${s%/}" "$dest" && : > "$dest/.goblin-managed" && ok "skill $(basename "$s") → $d (copy)"
