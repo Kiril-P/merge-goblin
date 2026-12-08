@@ -596,6 +596,8 @@ engine_model_run() {
 engine_review_pr_locked() {
   local slug="$1" pr="$2" head="$3" title="$4" url="$5" base="$6" provider="$7" last_sha="$8"
   local work="$RUNTMP/pr-$pr-$$"; rm -rf "$work"; mkdir -p "$work/raw"
+  # the provider sets these per run; a failure before it runs must not log the last PR's
+  GOBLIN_P_TOKENS_IN=""; GOBLIN_P_TOKENS_OUT=""; GOBLIN_P_DURATION_MS=""
 
   log "  #$pr: reviewing ($title)"
   status_set "$(jq -nc --arg a "reviewing #$pr — $title" '{state:"reviewing",activity:$a}')"
