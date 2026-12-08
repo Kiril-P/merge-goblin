@@ -19,7 +19,7 @@ here, even when the task was handed to another box. Anywhere else: follow **A**.
 
 The hand-off settings are local, never in this file:
 `goblin config get .rounds.handoff` → `{preferEnvironmentId, environmentId, project,
-provider, model, effort, fallbackProvider}`. If both environment ids are empty, tell the
+provider, providerByOwner, model, effort, fallbackProvider}`. If both environment ids are empty, tell the
 user to set them (`goblin config edit`) and stop.
 
 ## A. Hand the PR to the server
@@ -40,7 +40,8 @@ user to set them (`goblin config edit`) and stop.
      - `environmentId`: the box from step 4
      - `projectId`: the project on that environment titled `handoff.project`
        (`t3_project_list` with that environmentId)
-     - `providerInstanceId`: `handoff.provider`
+     - `providerInstanceId`: `handoff.providerByOwner[<repo owner>]` when set (an org
+       whose work must stay on its own account), else `handoff.provider`
      - `model`: `handoff.model`
      - `options`: `{effort: handoff.effort}`
    - `title`: `Goblins · <repo>#<n>`
@@ -49,7 +50,8 @@ user to set them (`goblin config edit`) and stop.
      is this one), so the conductor never stops to ask; leave it out otherwise
    - `task`: `Use the goblin-rounds skill as the conductor (section B). PR: <url>. Mode: <ready|merge>. Max rounds: 3.`
 
-   If that provider is at its limit, use `handoff.fallbackProvider` instead.
+   If that provider is at its limit, use `handoff.fallbackProvider` instead, but never
+   for an owner listed in `providerByOwner`: wait for its own account instead.
 6. **Tell the user in one line** that the goblins have it, then stop:
    - Don't push to that branch while they work.
    - Don't watch the PR yourself.

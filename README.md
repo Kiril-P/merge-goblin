@@ -313,6 +313,7 @@ the review body and aren't counted.
 | `gitTimeoutSecs` | `120` | cap on every clone / fetch the engine runs |
 | `fleet` | `[]` | teammates also running the Goblin |
 | `intervalSeconds` | `300` | re-run `install.sh` after changing |
+| `schedulerWrapper` | empty | Windows only: a command the scheduled run is wrapped in, e.g. a machine-wide slot limiter like `heavy`. Re-run `goblin agent install` after changing |
 | `skip.bots` | `true` | skip PRs opened by a dependency bot (Settings → Behaviour) |
 | `skip.botLogins` | dependabot, renovate, snyk-bot, … | the logins that count as bots (`[bot]` / `app/` stripped) |
 | `skip.docsOnly` | `false` | skip PRs that only touch docs (Settings → Behaviour) |
@@ -464,7 +465,7 @@ provider, hangs, and leftover worktrees. Read-only, and no titles, prompts or co
 | `rounds.fixTimeoutSecs` | `900` | `goblin fix` stops Codex after this long |
 | `rounds.ciTimeoutSecs` | `1800` | `goblin ci-wait` gives up after this long |
 | `rounds.workDir` | `~/goblins/work` | where `goblin cleanup` looks for PR worktrees |
-| `rounds.handoff` | empty | on the laptop: where the skill sends PRs. `preferEnvironmentId` is the fast box used whenever T3 Code lists it reachable, `environmentId` the always-on fallback; `project` is the T3 Code project titled the same on both, and `provider`, `model`, `effort` and `fallbackProvider` are what the conductor runs on |
+| `rounds.handoff` | empty | on the laptop: where the skill sends PRs. `preferEnvironmentId` is the fast box used whenever T3 Code lists it reachable, `environmentId` the always-on fallback; `project` is the T3 Code project titled the same on both, and `provider`, `model`, `effort` and `fallbackProvider` are what the conductor runs on. `providerByOwner` (`{"<org>": "<provider>"}`) pins an org's PRs to its own account, with no fallback |
 
 The server is marked by an empty `~/.goblin/server` file; set `maxConcurrentJobs` to 1
 there so reviews queue instead of competing for its CPUs.
@@ -508,6 +509,32 @@ goblin doctor
   Sign it in with `NO_OPEN_BROWSER=1 cursor-agent login` and open the printed link on any
   device.
 
+## Running it on Windows (Git Bash)
+
+The engine runs in Git Bash on Windows 11, so a fast desktop can conduct goblin rounds
+and do the scheduled reviewing. No menu bar app there; everything else is the same CLI.
+
+```bash
+winget install jqlang.jq GitHub.cli     # plus Git for Windows, and codex / cursor-agent
+git clone https://github.com/Kiril-P/merge-goblin.git && cd merge-goblin
+./install.sh                 # same installer; the schedule is a Task Scheduler task
+goblin doctor
+```
+
+- **No symlinks:** `~/.local/bin/goblin` is a two-line launcher for the installed engine,
+  and the skills are copied into each agent's skills folder. Re-run `install.sh` after
+  pulling.
+- **Scheduler:** the Task Scheduler task "Merge Goblin" runs
+  `conhost --headless bash ~/.goblin/scheduled-run.sh` every `intervalSeconds`, so no
+  console window flashes up. The launcher carries the installer's `PATH`. It runs while
+  you are signed in to Windows, on battery too. `goblin off` disables the task (survives
+  reboots), `goblin on` enables it. Set `schedulerWrapper` to queue the run behind a
+  slot limiter.
+- **Cursor:** its installer leaves `.cmd`/`.ps1` launchers that Git Bash can't call by
+  name, and they mangle long prompts. Put a bash shim named `cursor-agent` on `PATH` that
+  runs the newest `%LOCALAPPDATA%/cursor-agent/versions/*/node.exe index.js` directly.
+- **Notifications:** none on Windows. Read `goblin status`, `goblin jobs` and the log.
+
 ## Uninstall
 
 ```bash
@@ -517,8 +544,8 @@ goblin doctor
 
 ## Notes
 
-- **macOS, or headless on Linux** (see [Running it on a Linux server](#running-it-on-a-linux-server);
-  the app needs macOS 14+). The engine is Bash 3.2 + `jq` + `gh`; the app is Swift with no
+- **macOS, or headless on Linux or Windows** (see [Running it on a Linux server](#running-it-on-a-linux-server)
+  and [Running it on Windows](#running-it-on-windows-git-bash); the app needs macOS 14+). The engine is Bash 3.2 + `jq` + `gh`; the app is Swift with no
   third-party packages.
 - **He posts under your GitHub account.** Subscription CLIs have no bot identity, so every
   artifact is labelled and disclaims being your review. He never approves or requests

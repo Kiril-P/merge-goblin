@@ -17,6 +17,8 @@ INTERACTIVE=true; WITH_AGENT=true; WITH_MENU=true
 # Off macOS (a headless server) there is no menu bar app, and the schedule is a
 # systemd user timer instead of launchd.
 IS_MAC=true; [ "$(uname -s)" = "Darwin" ] || { IS_MAC=false; WITH_MENU=false; }
+# Git Bash on Windows: the schedule is a Task Scheduler task, and there are no symlinks.
+IS_WIN=false; case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) IS_WIN=true ;; esac
 GOBLIN_HOME="${GOBLIN_HOME:-$HOME/.$GOBLIN_SLUG}"
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -55,6 +57,7 @@ for c in gh jq git; do
 done
 if [ -n "$missing" ]; then
   if [ "$IS_MAC" = true ]; then err "install first:  brew install$missing"
+  elif [ "$IS_WIN" = true ]; then err "install first:  winget install jqlang.jq GitHub.cli   (git: Git for Windows)"
   else err "install first:  sudo apt install$missing   (gh: https://cli.github.com)"; fi
   exit 1
 fi
@@ -93,7 +96,17 @@ ok "app  → $APP"
 
 # CLI on PATH. ~/.local/bin doesn't need sudo and is on modern macOS PATHs.
 BINDIR="$HOME/.local/bin"; mkdir -p "$BINDIR"
-ln -sf "$APP/bin/$GOBLIN_SLUG" "$BINDIR/$GOBLIN_SLUG"
+if [ "$IS_WIN" = true ]; then
+  # Without Developer Mode, Git Bash's `ln -s` silently copies the file, and a copied
+  # bin/goblin cannot find the lib/ next to it. A two-line launcher works everywhere.
+  rm -f "$BINDIR/$GOBLIN_SLUG"
+  printf '#!/usr/bin/env bash
+exec bash %q "$@"
+' "$APP/bin/$GOBLIN_SLUG" > "$BINDIR/$GOBLIN_SLUG"
+  chmod +x "$BINDIR/$GOBLIN_SLUG"
+else
+  ln -sf "$APP/bin/$GOBLIN_SLUG" "$BINDIR/$GOBLIN_SLUG"
+fi
 ok "cli  → $BINDIR/$GOBLIN_SLUG"
 case ":$PATH:" in
   *":$BINDIR:"*) ;;
@@ -107,7 +120,13 @@ for d in "$HOME/.claude/skills" "$HOME"/.claude-*/skills "$HOME/.agents/skills";
   [ -d "$d" ] || continue
   for s in "$APP"/skills/*/; do
     [ -f "$s/SKILL.md" ] || continue
-    ln -sfn "${s%/}" "$d/$(basename "$s")" && ok "skill $(basename "$s") → $d"
+    if [ "$IS_WIN" = true ]; then
+      # No symlinks: a copy, replaced whole on every install so it never goes stale.
+      rm -rf "${d:?}/$(basename "$s")"
+      cp -R "${s%/}" "$d/$(basename "$s")" && ok "skill $(basename "$s") → $d (copy)"
+    else
+      ln -sfn "${s%/}" "$d/$(basename "$s")" && ok "skill $(basename "$s") → $d"
+    fi
   done
 done
 
@@ -149,7 +168,9 @@ if [ "$WITH_AGENT" = true ]; then
   say ""; say "scheduler"
   INTERVAL="$(cfg_get '.intervalSeconds' 300)"
   if [ "$IS_MAC" = false ]; then
-    if agent_install; then ok "scheduled every ${INTERVAL}s (systemd user timer $AGENT_UNIT.timer)"
+    if [ "$IS_WIN" = true ]; then SCHED_KIND="Task Scheduler task \"$AGENT_TASK\""
+    else SCHED_KIND="systemd user timer $AGENT_UNIT.timer"; fi
+    if agent_install; then ok "scheduled every ${INTERVAL}s ($SCHED_KIND)"
     else err "the scheduler did not load — try: $GOBLIN_SLUG agent install   then: $GOBLIN_SLUG doctor"; fi
   else
   mkdir -p "$HOME/Library/LaunchAgents"
