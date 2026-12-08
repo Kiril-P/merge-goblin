@@ -431,24 +431,39 @@ State lives in `~/.goblin/`: `config.json`, `events.jsonl` (history and spend), 
 Tell any agent "run goblin rounds" (Claude Code or Codex, with the `goblin-rounds` skill
 that `install.sh` links into their skills folders), and the PR goes to the server. There:
 
-1. `goblin round <pr> --avoid claude,<author's family>` reviews it privately. Nothing is
-   posted. The reviewer is the first free one in `rounds.chain` (Cursor, then Codex),
-   skipping any that is resting after a usage limit.
-2. A model from a different family fixes the blockers and risks, runs the repo's checks
-   and pushes. GPT's findings are fixed by Claude; Cursor's by Codex.
-3. Repeat, at most `rounds.maxRounds` (3) times, until no blocker or risk is left.
-4. When CI is green, one `👺 Goblin rounds` comment sums it up: what was fixed, what was
-   declined and why, and leftover nits. Say "then merge" and it merges too.
+1. `goblin round <pr> --round <k> --expect-head <sha>` reviews the commit just pushed,
+   privately. Nothing is posted. Codex goes first (it finds the most), Cursor checks the
+   fixes, skipping any reviewer that is resting after a usage limit or is of the family
+   that wrote the code.
+2. A model from a different family fixes the blockers and risks (`goblin fix` runs
+   Codex with stdin closed and a timeout), runs the repo's checks and pushes. GPT's
+   findings are fixed by Claude; Cursor's by Codex.
+3. Repeat, at most `rounds.maxRounds` (3) times, until no blocker or risk is left. The
+   verdict is on one commit: anything pushed after the clean round gets reviewed too.
+4. `goblin ci-wait <pr> --head <sha>` waits for CI with a deadline. Then one
+   `👺 Goblin rounds` comment sums it up: the commit it covers, what was fixed, what was
+   declined and why, and leftover nits. Say "then merge" and it merges too (through the
+   merge queue when the repo has one).
+5. `goblin cleanup` removes the worktrees and branches of merged or closed PRs.
 
-`goblin round` on its own prints one JSON object (`clean`, `reviewer`, `counts`,
-`findings`, `tried`), exits 3 when no reviewer is free, and discards its preview job.
+`goblin round` on its own prints one JSON object (`clean`, `complete`, `head`,
+`reviewer`, `counts`, `findings`, `openThreads`, `tokens`, `tried`), exits 3 when no
+reviewer is free and 4 past the round cap, and discards its preview job. A round never
+caps its findings and still counts ones already posted on the PR.
+
+`python3 scripts/rounds-cost.py --since <date> [--gh]`, run on the server, prints what
+the rounds cost from its own records: rounds per PR, where the minutes went, tokens per
+provider, hangs, and leftover worktrees. Read-only, and no titles, prompts or code.
 
 | key | default | |
 |---|---|---|
 | `rounds.chain` | `["cursor","codex"]` | reviewers, in order of preference |
 | `rounds.models.<provider>` | `{}` | `{model, effort}` for rounds, e.g. `codex: {model: "gpt-6.2-sol", effort: "high"}` |
 | `rounds.blockAt` | `risk` | lowest severity that keeps a round from being clean |
-| `rounds.maxRounds` | `3` | |
+| `rounds.maxRounds` | `3` | `goblin round --round 4` is refused unless `--past-cap` |
+| `rounds.fixTimeoutSecs` | `900` | `goblin fix` stops Codex after this long |
+| `rounds.ciTimeoutSecs` | `1800` | `goblin ci-wait` gives up after this long |
+| `rounds.workDir` | `~/goblins/work` | where `goblin cleanup` looks for PR worktrees |
 | `rounds.handoff` | empty | on the laptop: where the skill sends PRs. `environmentId` and `project` of the server in T3 Code, and the `provider`, `model`, `effort` and `fallbackProvider` its conductor runs on |
 
 The server is marked by an empty `~/.goblin/server` file; set `maxConcurrentJobs` to 1

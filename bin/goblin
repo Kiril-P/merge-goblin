@@ -100,6 +100,8 @@ $GOBLIN_EMOJI $GOBLIN_NAME v$GOBLIN_VERSION — $GOBLIN_TAGLINE
   goblin migrate [--from DIR]         import state from the old prauto/conductor setup
   goblin update                       check for a newer $GOBLIN_SHORT (never installs)
   goblin update install [--json]      replace this app with the latest verified release
+  goblin cleanup [--dry-run] [--force]  remove the server's worktrees and branches of
+          [--work DIR]                  merged or closed PRs (keeps uncommitted work)
   goblin version | help
 EOF
 }
@@ -132,6 +134,7 @@ case "$cmd" in
   ui|open)  . "$LIB_DIR/app.sh";         cmd_ui "$@" ;;
   stats)    . "$LIB_DIR/stats.sh";       cmd_stats "$@" ;;
   update)   . "$LIB_DIR/update.sh";      cmd_update "$@" ;;
+  cleanup)  . "$LIB_DIR/cleanup.sh";     cmd_cleanup "$@" ;;
   telemetry) cmd_telemetry "$@" ;;
   insights) . "$LIB_DIR/insights.sh"; cmd_insights "$@" ;;
   version)  echo "$GOBLIN_NAME $GOBLIN_VERSION" ;;

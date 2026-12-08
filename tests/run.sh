@@ -2152,6 +2152,12 @@ t "fleet: status reads what each goblin left" test_fleet_status_reads_what_each_
 t "fleet: cache, offline, no fleet"        test_fleet_status_cache_offline_and_no_fleet
 t "notify: payload names the job and kind" test_notify_payload_names_the_job_and_kind
 
+. "$ROOT/tests/cleanup_test.sh"
+t "cleanup: removes only what is done"     test_cleanup_removes_only_what_is_done
+t "cleanup: dry run touches nothing"       test_cleanup_dry_run_touches_nothing
+t "cleanup: --force takes a dirty done one" test_cleanup_force_takes_a_dirty_done_worktree
+t "cleanup: strangers stay, dead links go" test_cleanup_leaves_strangers_and_clears_dead_links
+
 . "$ROOT/tests/features_test.sh"
 t "pagination: reviews are one answer"     test_pagination_reviews_are_one_answer
 t "pagination: review comments are one answer" test_pagination_comments_are_one_answer
