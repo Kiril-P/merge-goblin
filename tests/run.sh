@@ -961,9 +961,9 @@ test_agent_windows_task_runs_this_engine() {
   fakehome="$(mktemp -d)"; log="$fakehome/ps.log"
   jq '.intervalSeconds = 420 | .schedulerWrapper = "heavy"' "$GOBLIN_HOME/config.json" > "$GOBLIN_HOME/c.tmp" \
     && mv "$GOBLIN_HOME/c.tmp" "$GOBLIN_HOME/config.json"
-  # GOBLIN_PATH_FIRST, not PATH: the engine puts /usr/bin ahead of the inherited PATH.
+  # Both: paths.sh reads the inherited PATH, then core.sh puts /usr/bin ahead of it.
   local first="$win:$GOBLIN_PATH_FIRST"
-  HOME="$fakehome" GOBLIN_PATH_FIRST="$first" PS_FAKE_LOG="$log" "$G" agent install >/dev/null 2>&1 \
+  HOME="$fakehome" GOBLIN_PATH_FIRST="$first" PATH="$win:$PATH" PS_FAKE_LOG="$log" "$G" agent install >/dev/null 2>&1 \
     || { echo "install failed"; cat "$log" 2>/dev/null; return 1; }
   local launcher="$GOBLIN_HOME/scheduled-run.sh"
   [ -f "$launcher" ] || { echo "no launcher written"; ls -la "$GOBLIN_HOME"; return 1; }
@@ -982,13 +982,13 @@ test_agent_windows_task_runs_this_engine() {
   grep -qxF "GOBLIN_TASK_SCRIPT=$want_script" "$log" || { echo "launcher path wrong, want $want_script"; cat "$log"; return 1; }
   grep -q "^GOBLIN_TASK_BASH=C:${bs}${bs}fake${bs}${bs}" "$log" || { echo "bash path not converted"; cat "$log"; return 1; }
   local st
-  st="$(HOME="$fakehome" GOBLIN_PATH_FIRST="$first" PS_FAKE_STATE=Disabled "$G" agent status 2>/dev/null)"
+  st="$(HOME="$fakehome" GOBLIN_PATH_FIRST="$first" PATH="$win:$PATH" PS_FAKE_STATE=Disabled "$G" agent status 2>/dev/null)"
   grep -q 'disabled: yes' <<< "$st" || { echo "disabled task not seen: $st"; return 1; }
-  st="$(HOME="$fakehome" GOBLIN_PATH_FIRST="$first" "$G" agent status 2>/dev/null)"
+  st="$(HOME="$fakehome" GOBLIN_PATH_FIRST="$first" PATH="$win:$PATH" "$G" agent status 2>/dev/null)"
   grep -q 'running:  yes' <<< "$st" || { echo "ready task not seen: $st"; return 1; }
   # reinstalling a task that was turned off keeps it off, and that is a success
   : > "$log"
-  HOME="$fakehome" GOBLIN_PATH_FIRST="$first" PS_FAKE_LOG="$log" PS_FAKE_STATE=Disabled \
+  HOME="$fakehome" GOBLIN_PATH_FIRST="$first" PATH="$win:$PATH" PS_FAKE_LOG="$log" PS_FAKE_STATE=Disabled \
     "$G" agent install >/dev/null 2>&1 || { echo "reinstall of an off task failed"; cat "$log"; return 1; }
   grep -qx 'GOBLIN_TASK_OFF=1' "$log" || { echo "reinstall turned the task back on"; cat "$log"; return 1; }
   # Windows refusing the task fails the install and leaves the live launcher as it was;
@@ -996,12 +996,12 @@ test_agent_windows_task_runs_this_engine() {
   local before; before="$(cat "$launcher")"
   jq '.schedulerWrapper = "other-wrapper"' "$GOBLIN_HOME/config.json" > "$GOBLIN_HOME/c.tmp" \
     && mv "$GOBLIN_HOME/c.tmp" "$GOBLIN_HOME/config.json"
-  HOME="$fakehome" GOBLIN_PATH_FIRST="$first" PS_FAKE_FAIL=Register-ScheduledTask \
+  HOME="$fakehome" GOBLIN_PATH_FIRST="$first" PATH="$win:$PATH" PS_FAKE_FAIL=Register-ScheduledTask \
     "$G" agent install >/dev/null 2>&1 && { echo "a refused task reported success"; return 1; }
   [ "$(cat "$launcher")" = "$before" ] || { echo "a refused reinstall changed the live launcher"; cat "$launcher"; return 1; }
   [ ! -e "$launcher.new" ] || { echo "staged launcher left behind"; return 1; }
   local offerr
-  offerr="$(HOME="$fakehome" GOBLIN_PATH_FIRST="$first" PS_FAKE_FAIL=Disable-ScheduledTask "$G" off 2>&1 >/dev/null)"
+  offerr="$(HOME="$fakehome" GOBLIN_PATH_FIRST="$first" PATH="$win:$PATH" PS_FAKE_FAIL=Disable-ScheduledTask "$G" off 2>&1 >/dev/null)"
   grep -q 'refused to turn off' <<< "$offerr" || { echo "a refused off was silent: $offerr"; return 1; }
   eq false "$(jq -r .enabled "$GOBLIN_HOME/config.json")" "off still stops every run" || return 1
   rm -rf "$fakehome"
