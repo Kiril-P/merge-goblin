@@ -9,7 +9,9 @@ cmd_ctl() {
 
   case "$cmd" in
     off|disable-agent)
-      cfg_set '.enabled=false'; agent_off
+      cfg_set '.enabled=false'
+      # enabled=false already stops every run; say so if the scheduler itself refused.
+      agent_off || echo "warning: the scheduler refused to turn off; runs still stop because enabled=false" >&2
       status_set '{"state":"disabled","pausedReason":"manual","activity":""}'
       echo "$GOBLIN_EMOJI the $GOBLIN_SHORT has left his post (stays off across reboots — '$GOBLIN_SLUG on' to recall him)" ;;
 

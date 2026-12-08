@@ -141,20 +141,27 @@ fi
 # `schedulerWrapper` (e.g. "heavy", a machine-wide slot limiter) prefixes the run.
 if goblin_is_windows; then
   _agent_ps() { # _agent_ps <powershell script> — values travel in GOBLIN_TASK* env vars
-    GOBLIN_TASK="$AGENT_TASK" MSYS2_ARG_CONV_EXCL='*' \
-      powershell.exe -NoProfile -NonInteractive -Command "$1" 2>/dev/null | tr -d '\r'
+    # Any error stops the script, so a change Windows refuses exits nonzero, and that
+    # status is returned: "off" must never report success while the task still runs.
+    local out rc
+    out="$(GOBLIN_TASK="$AGENT_TASK" MSYS2_ARG_CONV_EXCL='*' \
+      powershell.exe -NoProfile -NonInteractive -Command "\$ErrorActionPreference = 'Stop'; $1" 2>/dev/null)"
+    rc=$?
+    out="${out//$'\r'/}"
+    [ -n "$out" ] && printf '%s\n' "$out"
+    return "$rc"
   }
   _agent_state() {
     _agent_ps '(Get-ScheduledTask -TaskName $env:GOBLIN_TASK -ErrorAction SilentlyContinue).State'
   }
   agent_running()  { case "$(_agent_state)" in Ready|Running|Queued) return 0 ;; esac; return 1; }
   agent_disabled() { [ -f "$AGENT_PLIST" ] && [ "$(_agent_state)" = "Disabled" ]; }
-  agent_start()    { _agent_ps 'Enable-ScheduledTask -TaskName $env:GOBLIN_TASK | Out-Null' >/dev/null; agent_running; }
+  agent_start()    { _agent_ps 'Enable-ScheduledTask -TaskName $env:GOBLIN_TASK | Out-Null' >/dev/null || return 1; agent_running; }
   agent_stop()     { return 0; }
-  agent_off()      { _agent_ps 'Disable-ScheduledTask -TaskName $env:GOBLIN_TASK | Out-Null' >/dev/null; return 0; }
+  agent_off()      { _agent_ps 'Disable-ScheduledTask -TaskName $env:GOBLIN_TASK | Out-Null' >/dev/null; }
   agent_on()       { agent_start; }
   agent_install() {
-    local cli="$GOBLIN_APP/bin/$GOBLIN_SLUG" interval wrap
+    local cli="$GOBLIN_APP/bin/$GOBLIN_SLUG" interval wrap prev off=""
     interval="$(cfg_get '.intervalSeconds' 300)"
     case "$interval" in ''|*[!0-9]*) interval=300 ;; esac
     [ "$interval" -lt 60 ] && interval=60
@@ -172,13 +179,19 @@ if goblin_is_windows; then
         printf 'exec "$BASH" %q run --scheduled >> "$GOBLIN_HOME/scheduler.log" 2>&1\n' "$cli"
       fi
     } > "$AGENT_PLIST" || return 1
+    # Re-installing (to apply a new interval or wrapper) must not undo `goblin off`.
+    prev="$(_agent_state)"; [ "$prev" = "Disabled" ] && off=1
     GOBLIN_TASK_BASH="$(cygpath -w "$BASH")" GOBLIN_TASK_SCRIPT="$(cygpath -w "$AGENT_PLIST")" \
-    GOBLIN_TASK_EVERY="$interval" GOBLIN_TASK_DESC="$GOBLIN_NAME: review pull requests every ${interval}s" \
+    GOBLIN_TASK_EVERY="$interval" GOBLIN_TASK_OFF="$off" \
+    GOBLIN_TASK_DESC="$GOBLIN_NAME: review pull requests every ${interval}s" \
       _agent_ps '
         $a = New-ScheduledTaskAction -Execute "conhost.exe" -Argument ("--headless `"" + $env:GOBLIN_TASK_BASH + "`" `"" + $env:GOBLIN_TASK_SCRIPT + "`"")
         $t = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Seconds ([int]$env:GOBLIN_TASK_EVERY))
         $s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 2)
-        Register-ScheduledTask -TaskName $env:GOBLIN_TASK -Description $env:GOBLIN_TASK_DESC -Action $a -Trigger $t -Settings $s -Force | Out-Null' >/dev/null
+        if ($env:GOBLIN_TASK_OFF -eq "1") { $s.Enabled = $false }
+        Register-ScheduledTask -TaskName $env:GOBLIN_TASK -Description $env:GOBLIN_TASK_DESC -Action $a -Trigger $t -Settings $s -Force | Out-Null' >/dev/null \
+      || { echo "Task Scheduler refused the task \"$AGENT_TASK\"" >&2; return 1; }
+    [ -n "$off" ] && return 0   # registered, and still off as the person left it
     agent_running
   }
 fi

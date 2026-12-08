@@ -100,9 +100,7 @@ if [ "$IS_WIN" = true ]; then
   # Without Developer Mode, Git Bash's `ln -s` silently copies the file, and a copied
   # bin/goblin cannot find the lib/ next to it. A two-line launcher works everywhere.
   rm -f "$BINDIR/$GOBLIN_SLUG"
-  printf '#!/usr/bin/env bash
-exec bash %q "$@"
-' "$APP/bin/$GOBLIN_SLUG" > "$BINDIR/$GOBLIN_SLUG"
+  { echo '#!/usr/bin/env bash'; printf 'exec bash %q "$@"\n' "$APP/bin/$GOBLIN_SLUG"; } > "$BINDIR/$GOBLIN_SLUG"
   chmod +x "$BINDIR/$GOBLIN_SLUG"
 else
   ln -sf "$APP/bin/$GOBLIN_SLUG" "$BINDIR/$GOBLIN_SLUG"
@@ -122,8 +120,16 @@ for d in "$HOME/.claude/skills" "$HOME"/.claude-*/skills "$HOME/.agents/skills";
     [ -f "$s/SKILL.md" ] || continue
     if [ "$IS_WIN" = true ]; then
       # No symlinks: a copy, replaced whole on every install so it never goes stale.
-      rm -rf "${d:?}/$(basename "$s")"
-      cp -R "${s%/}" "$d/$(basename "$s")" && ok "skill $(basename "$s") → $d (copy)"
+      # Only a copy this installer made (it carries .goblin-managed) is replaced; a
+      # folder of the same name from anywhere else is set aside, never deleted.
+      dest="$d/$(basename "$s")"
+      if [ -e "$dest" ] && [ ! -f "$dest/.goblin-managed" ]; then
+        mv "$dest" "$dest.bak-$(date +%Y%m%d%H%M%S)" \
+          && warn "skill $(basename "$s"): kept your own copy as $dest.bak-…" \
+          || { err "skill $(basename "$s"): $dest exists and is not ours — left alone"; continue; }
+      fi
+      rm -rf "${dest:?}"
+      cp -R "${s%/}" "$dest" && : > "$dest/.goblin-managed" && ok "skill $(basename "$s") → $d (copy)"
     else
       ln -sfn "${s%/}" "$d/$(basename "$s")" && ok "skill $(basename "$s") → $d"
     fi

@@ -34,7 +34,8 @@ user to set them (`goblin config edit`) and stop.
 4. **Pick the box.** `t3_environment_links`: if `handoff.preferEnvironmentId` is set and
    listed `reachable`, use it; if it is the environment you are on, there is no link to
    check, it is reachable. Otherwise use `handoff.environmentId` (the always-on one).
-   Say which box in the one-line reply.
+   If that is empty or not reachable either, tell the user no conductor box is on and
+   stop. Say which box in the one-line reply.
 5. **Hand it over** with one `delegate_task` call:
    - `target`:
      - `environmentId`: the box from step 4
@@ -80,6 +81,9 @@ reason is always fine.
   newest `versions/*/node.exe index.js` directly. Wrap repo test suites in the box's
   slot limiter if it has one (`heavy`).
 - Refuse PRs the user didn't author, unless the task names that PR explicitly.
+- **Account pin:** if `handoff.providerByOwner` names a provider for the PR's owner and
+  you are not running on it, don't start. Hand the PR to that provider on this box (A,
+  step 5, with this environment) and stop.
 - **Author family:** read the PR's commit trailers (`gh pr view <n> --json commits`):
   - `Co-Authored-By: Claude…` → `claude`
   - Codex or GPT → `gpt`
