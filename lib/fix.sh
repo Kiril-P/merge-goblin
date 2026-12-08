@@ -72,7 +72,10 @@ cmd_fix() {
   [ -n "$model" ] || model="$(cfg_get ".rounds.models.$provider.model" '')"
   if [ -n "$effort" ] && ! provider_effort_valid "$provider" "$effort"; then effort=""; fi
 
-  local work; work="$(mktemp -d "${RUNTMP:-${TMPDIR:-/tmp}}/fix.XXXXXX")" || return 1
+  local tmpd="${RUNTMP:-${TMPDIR:-/tmp}}" work
+  mkdir -p "$tmpd" 2>/dev/null
+  work="$(mktemp -d "$tmpd/fix.XXXXXX")" \
+    || { jq -nc --arg d "$tmpd" '{ok:false, error:"no_temp_dir", detail:("cannot make a folder in " + $d)}'; return 1; }
   if [ "$findings" = "-" ]; then cat > "$work/findings.json"; else cp "$findings" "$work/findings.json" 2>/dev/null; fi
   if ! jq -e '(.findings? // .) | type == "array"' "$work/findings.json" >/dev/null 2>&1; then
     rm -rf "$work"
