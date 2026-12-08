@@ -2220,6 +2220,18 @@ t "usage: actions counted, not reads or args" test_usage_log_counts_actions_not_
 t "telemetry: daily snapshot, once a day"     test_daily_snapshot_has_settings_and_usage_once_a_day
 t "insights: models, failures, unused screens" test_insights_reports_models_failures_and_unused_screens
 
+. "$ROOT/tests/hang_test.sh"
+t "fix: never waits on the caller's stdin"   test_fix_never_waits_on_the_callers_stdin
+t "fix: stops a fixer that hangs"           test_fix_stops_a_fixer_that_hangs
+t "fix: edits the worktree, reports, no commit" test_fix_edits_only_the_worktree_and_reports_them
+t "fix: refuses bad input"                  test_fix_refuses_bad_input
+t "ci-wait: green after pending"            test_ci_wait_green_after_pending
+t "ci-wait: red says which check"           test_ci_wait_red_says_which
+t "ci-wait: has a deadline"                 test_ci_wait_has_a_deadline
+t "ci-wait: ignores a named check"          test_ci_wait_ignores_a_named_check
+t "ci-wait: no checks is not a hang"        test_ci_wait_no_checks_is_not_a_hang
+t "ci-wait: only the expected head counts"  test_ci_wait_only_counts_the_expected_head
+
 printf '\n  %s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -gt 0 ] && { printf '  failed:%b\n\n' "$FAILED"; exit 1; }
 printf '\n'

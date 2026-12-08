@@ -78,6 +78,10 @@ $GOBLIN_EMOJI $GOBLIN_NAME v$GOBLIN_VERSION — $GOBLIN_TAGLINE
   goblin post <job> | cancel <job>    publish a waiting review / stop or discard one
   goblin round <ref> [--avoid FAM]    one private review round for a fix loop, as JSON
           [--chain cursor,codex]       (first free reviewer; see the goblin-rounds skill)
+  goblin fix <worktree> --findings F  run the Codex fixer on a round's findings, as JSON
+          [--timeout SECS]             (stdin closed, hard timeout; never commits)
+  goblin ci-wait <ref> [--head SHA]   wait for a PR's checks with a deadline, as JSON
+          [--timeout SECS] [--ignore N] (exit 0 green, 1 red, 124 timeout)
   goblin jobs [--json]                what has been asked for, newest first
   goblin run [--pr N] [--repo SLUG]   review now
           [--plan] [--force]       --plan = dry run (posts nothing)
@@ -117,6 +121,8 @@ case "$cmd" in
   job)      . "$LIB_DIR/engine.sh"; . "$LIB_DIR/review.sh"; cmd_job "$@" ;;
   resolve)  . "$LIB_DIR/engine.sh"; . "$LIB_DIR/review.sh"; cmd_resolve "$@" ;;
   round)    . "$LIB_DIR/engine.sh"; . "$LIB_DIR/review.sh"; . "$LIB_DIR/round.sh"; cmd_round "$@" ;;
+  fix)      . "$LIB_DIR/providers.sh"; . "$LIB_DIR/fix.sh"; cmd_fix "$@" ;;
+  ci-wait)  . "$LIB_DIR/review.sh"; . "$LIB_DIR/ciwait.sh"; cmd_ci_wait "$@" ;;
   migrate)  . "$LIB_DIR/migrate.sh";     cmd_migrate "$@" ;;
   inbox)    cmd_inbox "$@" ;;
   # `panel` is the menu bar app's settings channel — every write it makes goes
