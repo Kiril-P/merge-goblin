@@ -132,6 +132,13 @@ test_round_reports_what_it_saw_and_what_it_cost() {
   eq "true" "$(printf '%s' "$out" | jq -r 'has("complete") and has("sawCheckout") and has("diffTruncated") and has("openThreads")')" \
     || { echo "$out" | head -c 600; return 1; }
   eq "false" "$(printf '%s' "$out" | jq -r .diffTruncated)" || return 1
+  # complete follows what the reviewer saw; a false must not read as missing
+  eq "boolean" "$(printf '%s' "$out" | jq -r '.sawCheckout | type')" || return 1
+  eq "$(printf '%s' "$out" | jq -r .sawCheckout)" "$(printf '%s' "$out" | jq -r .complete)" || return 1
+  # a diff cut short: the reviewer saw part of the change, so the round is not complete
+  jq '.maxDiffBytes = 20' "$GOBLIN_HOME/config.json" > "$GOBLIN_HOME/c.json" && mv "$GOBLIN_HOME/c.json" "$GOBLIN_HOME/config.json"
+  local cut; cut="$("$G" round 2456 --repo acme/widgets --chain claude 2>/dev/null)"
+  eq "true false" "$(printf '%s' "$cut" | jq -r '"\(.diffTruncated) \(.complete)"')" || { echo "$cut" | head -c 600; return 1; }
   eq "1 1" "$(printf '%s' "$out" | jq -r '"\(.tokens.in) \(.tokens.out)"')" || { echo "$out" | head -c 600; return 1; }
   # and the event log keeps the run's tokens and time, so cost can be measured later
   eq "1" "$(jq -s '[.[] | select(.status == "previewed")][0].tokensIn' "$GOBLIN_HOME/events.jsonl")" || return 1

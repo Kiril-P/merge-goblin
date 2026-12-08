@@ -165,18 +165,20 @@ cmd_round() {
               --arg block "$block_at" --argjson t "$tried" --argjson kept "$keep" \
               --arg round "$round" --argjson max "$max_rounds" --arg threads "$threads" '
           def rank: {"blocker":0,"risk":1,"convention":2,"question":3,"nit":4}[.] // 5;
+          # not `.k // d`: that turns a false into the default
+          def field($k; $d): if has($k) and .[$k] != null then .[$k] else $d end;
           ($block | rank) as $b
           | (.findings // []) as $fs
           | {ok:true,
              clean: ([ $fs[] | select((.severity | rank) <= $b) ] | length == 0),
-             complete: ((.sawCheckout // true) and ((.diffTruncated // false) | not)),
+             complete: (field("sawCheckout"; true) and (field("diffTruncated"; false) | not)),
              round: ($round | tonumber? // null), maxRounds: $max,
              reviewer: {provider:$p, model:(if $m == "" then null else $m end), family:$f, effort:(if $e == "" then null else $e end)},
              counts: (reduce $fs[] as $x ({blocker:0,risk:0,convention:0,question:0,nit:0}; .[$x.severity] += 1)),
              summary: (.summary // ""),
              head: (.head // .headSha // .sha // null),
-             sawCheckout: (.sawCheckout // null), diffTruncated: (.diffTruncated // null),
-             filesWithoutDiff: (.filesWithoutDiff // null),
+             sawCheckout: field("sawCheckout"; null), diffTruncated: field("diffTruncated"; null),
+             filesWithoutDiff: field("filesWithoutDiff"; null),
              openThreads: ($threads | tonumber? // null),
              tokens: (if ((.tokensIn // 0) + (.tokensOut // 0)) > 0 then {in:.tokensIn, out:.tokensOut} else null end),
              durationSecs: (if (.durationMs // 0) > 0 then ((.durationMs / 1000) | floor) else null end),
