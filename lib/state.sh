@@ -106,8 +106,13 @@ events_append() {
      --arg u "$url" --argjson c "${cost:-0}" --arg r "$reason" \
      --arg repo "$repo" --arg p "$provider" --arg m "$model" --arg e "$effort" \
      --argjson at "$(now_epoch)" \
+     --arg ti "${GOBLIN_P_TOKENS_IN:-}" --arg to "${GOBLIN_P_TOKENS_OUT:-}" --arg ms "${GOBLIN_P_DURATION_MS:-}" \
      '{at:$at, number:$n, title:$t, url:$u, costUsd:$c, status:$st, reason:$r,
-       repo:$repo, provider:$p, model:$m, effort:$e}' >> "$EVENTS" 2>/dev/null || true
+       repo:$repo, provider:$p, model:$m, effort:$e}
+      # what the model run took, on the events that had one (not skips)
+      + (if ($st | IN("posted","previewed","held","failed")) and ($ms | tonumber? // 0) > 0
+         then {tokensIn:($ti | tonumber? // 0), tokensOut:($to | tonumber? // 0), durationMs:($ms | tonumber)}
+         else {} end)' >> "$EVENTS" 2>/dev/null || true
   command -v telemetry_review >/dev/null 2>&1 && telemetry_review "$evstatus" "$provider" "$model" "$effort" "$reason" "${GOBLIN_P_DURATION_MS:-0}" || true
 }
 
