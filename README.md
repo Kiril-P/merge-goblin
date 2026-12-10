@@ -313,7 +313,7 @@ the review body and aren't counted.
 | `gitTimeoutSecs` | `120` | cap on every clone / fetch the engine runs |
 | `fleet` | `[]` | teammates also running the Goblin |
 | `intervalSeconds` | `300` | re-run `install.sh` after changing |
-| `schedulerWrapper` | empty | Windows only: a command the scheduled run is wrapped in, e.g. a machine-wide slot limiter like `heavy`. Re-run `goblin agent install` after changing |
+| `schedulerWrapper` | empty | Windows only: a command the scheduled run is wrapped in, e.g. a machine-wide slot limiter like `heavy`. Used only when a free precheck finds a PR that may need a review and the command is on PATH. Re-run `goblin agent install` after changing |
 | `skip.bots` | `true` | skip PRs opened by a dependency bot (Settings → Behaviour) |
 | `skip.botLogins` | dependabot, renovate, snyk-bot, … | the logins that count as bots (`[bot]` / `app/` stripped) |
 | `skip.docsOnly` | `false` | skip PRs that only touch docs (Settings → Behaviour) |
