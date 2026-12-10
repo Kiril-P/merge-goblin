@@ -978,8 +978,12 @@ engine_scrub_symlinks() {
 engine_checkout() {
   local slug="$1" pr="$2" dir="$3"
   # `rev-parse --git-dir` alone is true for any directory INSIDE some other work tree, and
-  # a reset --hard there would run against that other repository.
-  if [ ! -d "$dir" ] || [ "$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" != "$(cd "$dir" 2>/dev/null && pwd -P)" ]; then
+  # a reset --hard there would run against that other repository. `--show-cdup` is empty only
+  # at a work tree's top level. Comparing --show-toplevel with `pwd -P` never matched on
+  # Windows (git prints C:/..., Git Bash /c/...; junctions differ too), so every review
+  # re-cloned the whole repo.
+  local cdup
+  if [ ! -d "$dir" ] || ! cdup="$(git -C "$dir" rev-parse --show-cdup 2>/dev/null)" || [ -n "$cdup" ]; then
     log "  cloning $slug (one-time)"
     rm -rf "$dir"
     engine_git clone --quiet "https://github.com/$slug.git" "$dir" >/dev/null 2>&1 || return 1
