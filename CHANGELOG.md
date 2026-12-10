@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.6.2
+
+Goblin rounds: review, fix and re-review a PR on a conductor box until it is clean.
+Installs that predate these commands also said 0.6.1, so `goblin update` could not
+tell them apart; this version makes the upgrade visible.
+
+- **`goblin round`, `goblin fix`, `goblin ci-wait`, `goblin cleanup`**: one review
+  round bound to a commit, a Codex fix with closed stdin and a time limit, a CI wait
+  that always ends, and removal of merged or closed PRs' worktrees.
+- **The `goblin-rounds` skill** hands a PR from the laptop to a conductor box and
+  conducts the rounds there.
+- **Runs headless on Linux** (systemd timer) **and on Windows** (Task Scheduler, Git
+  Bash, no symlinks).
+- **Three boxes for rounds:** `rounds.handoff.preferEnvironmentId` (fast, when
+  reachable), `environmentId` (the main always-on box) and the new
+  `fallbackEnvironmentId` (used when neither is reachable).
+- **Conductor detection** no longer depends on the `~/.goblin/server` marker alone: a
+  task that names the conductor section, or a hostname listed in the new
+  `rounds.conductorHosts`, also makes a box conduct.
+
 ## 0.6.1
 
 - **Effort is chosen the way Cursor's already was.** In the model menu (header,

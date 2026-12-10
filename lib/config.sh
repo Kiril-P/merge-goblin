@@ -63,7 +63,8 @@ goblin_default_config() {
     ]
   },
   "rounds": { "chain": ["cursor", "codex"], "blockAt": "risk", "maxRounds": 3, "models": {},
-              "handoff": { "preferEnvironmentId": "", "environmentId": "", "project": "goblins", "provider": "", "providerByOwner": {}, "model": "", "effort": "high", "fallbackProvider": "" } },
+              "conductorHosts": [],
+              "handoff": { "preferEnvironmentId": "", "environmentId": "", "fallbackEnvironmentId": "", "project": "goblins", "provider": "", "providerByOwner": {}, "model": "", "effort": "high", "fallbackProvider": "" } },
   "manualReviewMode": "preview",
   "maxConcurrentJobs": 2,
   "lastRepo": "",
