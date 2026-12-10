@@ -971,7 +971,7 @@ test_agent_windows_task_runs_this_engine() {
   grep -q "$ROOT/bin/goblin" "$launcher" || { echo "launcher does not run this engine"; cat "$launcher"; return 1; }
   grep -q "GOBLIN_HOME=$GOBLIN_HOME" "$launcher" || { echo "launcher lacks GOBLIN_HOME"; return 1; }
   grep -q '^export PATH=' "$launcher" || { echo "launcher lacks PATH"; return 1; }
-  grep -q '^exec heavy .*run --scheduled' "$launcher" || { echo "wrapper not used"; cat "$launcher"; return 1; }
+  grep -q '^ *exec heavy .*run --scheduled' "$launcher" || { echo "wrapper not used"; cat "$launcher"; return 1; }
   grep -q 'Register-ScheduledTask' "$log" || { echo "task not registered"; cat "$log"; return 1; }
   grep -qx 'GOBLIN_TASK=Merge Goblin' "$log" || { echo "wrong task name"; cat "$log"; return 1; }
   grep -qx 'GOBLIN_TASK_EVERY=420' "$log" || { echo "interval not used"; cat "$log"; return 1; }
@@ -1004,6 +1004,42 @@ test_agent_windows_task_runs_this_engine() {
   offerr="$(HOME="$fakehome" GOBLIN_PATH_FIRST="$first" PATH="$win:$PATH" PS_FAKE_FAIL=Disable-ScheduledTask "$G" off 2>&1 >/dev/null)"
   grep -q 'refused to turn off' <<< "$offerr" || { echo "a refused off was silent: $offerr"; return 1; }
   eq false "$(jq -r .enabled "$GOBLIN_HOME/config.json")" "off still stops every run" || return 1
+  rm -rf "$fakehome"
+  review_env_done
+}
+
+test_agent_windows_launcher_waits_for_wrapper_only_when_due() {
+  # With schedulerWrapper set, the launcher queues behind the wrapper only when a PR
+  # passes the engine's free gates unreviewed (or the precheck cannot tell), and runs
+  # unwrapped when nothing is due or the wrapper is not on PATH.
+  review_env
+  local fakehome win="$ROOT/tests/fixtures/windows/bin" bin prs out
+  fakehome="$(mktemp -d)"; bin="$fakehome/bin"; prs="$fakehome/prs.json"; out="$fakehome/out"
+  mkdir -p "$bin"
+  printf '#!/usr/bin/env bash\necho wrapped >> "%s"\n' "$out" > "$bin/slot-test-wrapper"
+  printf '#!/usr/bin/env bash\necho direct >> "%s"\n' "$out" > "$fakehome/goblin"
+  chmod +x "$bin/slot-test-wrapper" "$fakehome/goblin"
+  jq '.schedulerWrapper = "slot-test-wrapper" | .repos |= .[:1]' "$GOBLIN_HOME/config.json" > "$GOBLIN_HOME/c.tmp" \
+    && mv "$GOBLIN_HOME/c.tmp" "$GOBLIN_HOME/config.json"
+  HOME="$fakehome" GOBLIN_PATH_FIRST="$win:$ROOT/tests/fixtures/bin:$GOBLIN_PATH_FIRST" PATH="$bin:$win:$PATH" PS_FAKE_LOG=/dev/null \
+    "$G" agent install >/dev/null 2>&1 || { echo "install failed"; return 1; }
+  local launcher="$fakehome/run.sh"
+  sed "s|$ROOT/bin/goblin|$fakehome/goblin|" "$GOBLIN_HOME/scheduled-run.sh" > "$launcher"
+  _launch() { : > "$out"; GH_FAKE_PRS="$prs" bash "$launcher"; cat "$out"; }
+  echo '[]' > "$prs"
+  eq direct "$(_launch)" "no open PRs: no wrapper" || return 1
+  echo '[{"number":7,"headRefOid":"abc","isDraft":false,"author":{"login":"bob"},"reviewRequests":[{"__typename":"User","login":"me"}]}]' > "$prs"
+  eq wrapped "$(_launch)" "a review requested of me: wrapper" || return 1
+  echo '7:abc' >> "$GOBLIN_HOME/ledger"
+  eq direct "$(_launch)" "already reviewed: no wrapper" || return 1
+  echo '[{"number":8,"headRefOid":"def","isDraft":false,"author":{"login":"bob"},"reviewRequests":[{"__typename":"User","login":"carol"}]}]' > "$prs"
+  eq direct "$(_launch)" "requested of someone outside the fleet: no wrapper" || return 1
+  echo '[{"number":9,"headRefOid":"fed","isDraft":true,"author":{"login":"bob"},"reviewRequests":[{"__typename":"User","login":"me"}]}]' > "$prs"
+  eq direct "$(_launch)" "draft: no wrapper" || return 1
+  echo 'not json' > "$prs"
+  eq wrapped "$(_launch)" "precheck failed: wrapper" || return 1
+  rm -f "$bin/slot-test-wrapper"
+  eq direct "$(_launch)" "wrapper not on PATH: no wrapper" || return 1
   rm -rf "$fakehome"
   review_env_done
 }
@@ -2180,6 +2216,7 @@ t "provider: models are real choices"      test_provider_models_are_a_list_of_re
 tm "agent: install points at this engine"   test_agent_install_points_at_this_engine
 t "agent: linux timer points at this engine" test_agent_linux_timer_points_at_this_engine
 t "agent: windows task runs this engine"    test_agent_windows_task_runs_this_engine
+t "agent: windows launcher waits for wrapper only when due" test_agent_windows_launcher_waits_for_wrapper_only_when_due
 t "engine: checkout survives a deleted branch" test_checkout_works_after_the_branch_is_deleted
 t "engine: a PR cannot rewrite its reviewer's rules" test_pr_cannot_rewrite_its_reviewers_rules
 t "refute: drops, downgrades, never upgrades" test_refute_apply_drops_downgrades_and_never_upgrades

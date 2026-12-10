@@ -138,7 +138,8 @@ fi
 # Task Scheduler starts with the Windows PATH, which has no /usr/bin and none of the
 # person's npm or ~/.local installs. "off" disables the task (survives reboots).
 # There is no separate pause: `goblin pause` sets enabled=false, which the run obeys.
-# `schedulerWrapper` (e.g. "heavy", a machine-wide slot limiter) prefixes the run.
+# `schedulerWrapper` (e.g. "heavy", a machine-wide slot limiter) prefixes the run when
+# a review may be due and the wrapper is on PATH; otherwise the run goes unwrapped.
 if goblin_is_windows; then
   _agent_ps() { # _agent_ps <powershell script> — values travel in GOBLIN_TASK* env vars
     # Any error stops the script, so a change Windows refuses exits nonzero, and that
@@ -160,6 +161,40 @@ if goblin_is_windows; then
   agent_stop()     { return 0; }
   agent_off()      { _agent_ps 'Disable-ScheduledTask -TaskName $env:GOBLIN_TASK | Out-Null' >/dev/null; }
   agent_on()       { agent_start; }
+  # _agent_precheck — prints goblin_nothing_due for the launcher: true only when every
+  # enabled repo was listed and no open PR passes the engine's free gates (draft,
+  # ledger, reviewMine, fleet review request; any non-draft when fleetAssignment is
+  # off) unreviewed. Anything uncertain (no config, gh or jq failing) is "may be due".
+  _agent_precheck() {
+    cat <<'PRECHECK'
+goblin_nothing_due() {
+  local cfg="$GOBLIN_HOME/config.json" ledger="$GOBLIN_HOME/ledger" slugs slug prs keys k
+  [ -f "$cfg" ] && command -v jq >/dev/null 2>&1 && command -v gh >/dev/null 2>&1 || return 1
+  slugs="$(jq -r '.repos[]? | select(.enabled) | .slug' "$cfg")" || return 1
+  for slug in $slugs; do
+    prs="$(gh pr list --repo "$slug" --state open --limit 100 \
+        --json number,headRefOid,isDraft,author,reviewRequests 2>/dev/null)" || return 1
+    jq -e 'type == "array"' <<< "$prs" >/dev/null 2>&1 || return 1
+    keys="$(jq -r --slurpfile c "$cfg" '
+          ($c[0]) as $c | ($c.identity.githubLogin // "") as $me
+          | (($c.fleet // []) | if length == 0 then [$me] else . end) as $fleet
+          | (($c.reviewMine // "off") | . == "hold" or . == "post") as $mine
+          | .[] | (.author.login // "") as $a
+          | (($me != "" and $a == $me) and $mine) as $own
+          | select((.isDraft | not) or ($own and ($c.reviewMineDrafts == true)))
+          | select($own or ($c.fleetAssignment == false)
+              or any(.reviewRequests[]?; .__typename == "Team"
+                     or ((.login // "") as $l | $l != $a and ($fleet | index($l)))))
+          | "\(.number):\(.headRefOid)"' <<< "$prs")" || return 1
+    while IFS= read -r k; do
+      [ -z "$k" ] && continue
+      grep -qxF "$k" "$ledger" 2>/dev/null || return 1
+    done <<< "$keys"
+  done
+  return 0
+}
+PRECHECK
+  }
   agent_install() {
     local cli="$GOBLIN_APP/bin/$GOBLIN_SLUG" interval wrap prev off=""
     interval="$(cfg_get '.intervalSeconds' 300)"
@@ -177,11 +212,17 @@ if goblin_is_windows; then
       printf 'export GOBLIN_HOME=%q GOBLIN_APP=%q\n' "$GOBLIN_HOME" "$GOBLIN_APP"
       printf 'export PATH=%q\n' "$PATH"
       if [ -n "$wrap" ]; then
+        # Waiting for a wrapper slot only pays when a review is due, so a free precheck
+        # (one `gh pr list` per repo) decides; it errs toward the wrapper. A wrapper
+        # missing from PATH is skipped rather than failing every run.
+        _agent_precheck
+        printf 'if command -v %q >/dev/null 2>&1 && ! goblin_nothing_due; then\n' "${wrap%% *}"
+        echo '  echo "[$(date "+%F %T")] scheduler: a review may be due, waiting for the wrapper" >> "$GOBLIN_HOME/scheduler.log"'
         # A wrapper may be a native program, so bash goes by its Windows path.
-        printf 'exec %s "$(cygpath -w "$BASH")" %q run --scheduled >> "$GOBLIN_HOME/scheduler.log" 2>&1\n' "$wrap" "$cli"
-      else
-        printf 'exec "$BASH" %q run --scheduled >> "$GOBLIN_HOME/scheduler.log" 2>&1\n' "$cli"
+        printf '  exec %s "$(cygpath -w "$BASH" 2>/dev/null || echo "$BASH")" %q run --scheduled >> "$GOBLIN_HOME/scheduler.log" 2>&1\n' "$wrap" "$cli"
+        echo 'fi'
       fi
+      printf 'exec "$BASH" %q run --scheduled >> "$GOBLIN_HOME/scheduler.log" 2>&1\n' "$cli"
     } > "$AGENT_PLIST.new" || { rm -f "$AGENT_PLIST.new"; return 1; }
     # Re-installing (to apply a new interval or wrapper) must not undo `goblin off`.
     prev="$(_agent_state)"; [ "$prev" = "Disabled" ] && off=1
