@@ -1,6 +1,6 @@
 ---
 name: goblin-rounds
-description: Run Merge Goblin review rounds on a pull request until it is clean and mergeable, on the user's always-on review server, never on their laptop. Use when the user says "goblin rounds", "run goblins", "get goblins to review", "goblin it", "review until clean", or asks to get a PR merge-ready. If they also say to merge ("then merge", "continue to merge", "merge when clean"), the rounds end with a merge.
+description: Run Merge Goblin review rounds on a pull request until it is clean and mergeable, on the user's always-on conductor box, never on their laptop. Use when the user says "goblin rounds", "run goblins", "get goblins to review", "goblin it", "review until clean", or asks to get a PR merge-ready. If they also say to merge ("then merge", "continue to merge", "merge when clean"), the rounds end with a merge.
 ---
 
 # Goblin rounds
@@ -9,33 +9,42 @@ Goblins review a PR with Cursor or GPT models, a model from a different family f
 what they find, and they review again, until the PR is clean and mergeable. All of it
 runs on a conductor box. The laptop only hands the PR over.
 
-There can be two conductor boxes: a preferred one that is fast but not always on (a
-desktop), and an always-on fallback (a small server). Rounds go to the preferred box
-whenever it is reachable: on a 2-CPU server a PR's rounds took a median 47 minutes
-(Dec 2026), and its link asked for approval mid-run.
+There can be up to three conductor boxes, tried in this order: an optional preferred
+one that is fast but not always on, the main always-on box (since Dec 2026 a 16-thread,
+24 GB desktop), and an always-on fallback (a small 2-CPU server). Prefer the big boxes:
+on the 2-CPU server a PR's rounds took a median 47 minutes (Dec 2026), and its link
+asked for approval mid-run.
 
-**Where am I?** If `~/.goblin/server` exists, you are on a conductor box: follow **B**
-here, even when the task was handed to another box. Anywhere else: follow **A**.
+**Where am I?** Follow **B** (conduct) when any of these is true, otherwise **A**:
+- the task you were given says to use this skill as the conductor (section B), which is
+  how every hand-off from **A** reads;
+- `~/.goblin/server` exists on this machine;
+- this machine's `hostname` matches, ignoring case, an entry of
+  `goblin config get .rounds.conductorHosts`.
+
+A box with none of these hands the PR over instead, even when it has `goblin`
+installed.
 
 The hand-off settings are local, never in this file:
-`goblin config get .rounds.handoff` → `{preferEnvironmentId, environmentId, project,
-provider, providerByOwner, model, effort, fallbackProvider}`. If both environment ids are empty, tell the
-user to set them (`goblin config edit`) and stop.
+`goblin config get .rounds.handoff` → `{preferEnvironmentId, environmentId,
+fallbackEnvironmentId, project, provider, providerByOwner, model, effort,
+fallbackProvider}`. If all three environment ids are empty, tell the user to set them
+(`goblin config edit`) and stop.
 
-## A. Hand the PR to the server
+## A. Hand the PR to a conductor box
 
 1. **Find the PR.** The one the user named, or the current branch's
    (`gh pr view --json url,number,headRefName`). No PR yet: open it first (normal
    rules: your own files only, a fresh branch from `origin/main`).
-2. **Make sure the server sees the latest code.** Commit and push your own finished
+2. **Make sure the conductor sees the latest code.** Commit and push your own finished
    work on the PR branch. Uncommitted changes that aren't yours: stop and ask.
 3. **Pick the mode from the user's words in this message.** `merge` only when they said
    to merge. Otherwise `ready`.
-4. **Pick the box.** `t3_environment_links`: if `handoff.preferEnvironmentId` is set and
-   listed `reachable`, use it; if it is the environment you are on, there is no link to
-   check, it is reachable. Otherwise use `handoff.environmentId` (the always-on one).
-   If that is empty or not reachable either, tell the user no conductor box is on and
-   stop. Say which box in the one-line reply.
+4. **Pick the box.** `t3_environment_links`, then take the first of
+   `handoff.preferEnvironmentId`, `handoff.environmentId`, `handoff.fallbackEnvironmentId`
+   that is set and listed `reachable` (the environment you are on has no link to check;
+   it is reachable). If none is, tell the user no conductor box is on and stop. Say
+   which box in the one-line reply, and say so when it is the fallback.
 5. **Hand it over** with one `delegate_task` call:
    - `target`:
      - `environmentId`: the box from step 4
@@ -62,7 +71,7 @@ user to set them (`goblin config edit`) and stop.
    and branch for that PR. If there are uncommitted changes, stop and tell the
    user instead.
 
-## B. Conduct the rounds (on the server)
+## B. Conduct the rounds (on the conductor box)
 
 A verdict of CLEAN is a promise that every commit on the PR's head was reviewed and
 nothing blocking is left. Never say it when that isn't true. Saying STOPPED with the
@@ -151,8 +160,11 @@ reason is always fine.
    - Its AGENTS.md or CLAUDE.md says which (lint, typecheck, the tests for what you
      touched). Only the tests for what you touched: checks were the biggest share of
      round time (2.2 of 11 hours, Dec 2026).
-   - One heavy command at a time; the box has 2 CPUs and 12 GB. TypeScript on a big
-     repo needs `NODE_OPTIONS=--max-old-space-size=6144`.
+   - Wrap every heavy command (test suite, typecheck, build) in the box's slot limiter
+     when it has one: `heavy <command>`. The main box has 16 threads and 24 GB but is
+     shared by other agents and limits heavy runs with `heavy`; never bypass it. On the
+     2-CPU fallback server, one heavy command at a time. TypeScript on a big repo needs
+     `NODE_OPTIONS=--max-old-space-size=6144`.
    - **Never pipe a check that gates a push.** `bun run check 2>&1 | tail -4 && git push`
      pushes on red, because the pipe's exit is `tail`'s. Do this instead:
      ```bash
