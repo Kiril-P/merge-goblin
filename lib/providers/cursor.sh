@@ -65,7 +65,7 @@ provider_cursor_review() {
   GOBLIN_P_COST_KNOWN=false; GOBLIN_P_COST_USD=0
   GOBLIN_P_TOKENS_IN=0; GOBLIN_P_TOKENS_OUT=0; GOBLIN_P_TURNS=0
 
-  if [ "$rc" = "124" ]; then GOBLIN_P_ERRKIND=timeout; GOBLIN_P_ERRMSG="timed out after ${to}s"; return 124; fi
+  if [ "$rc" = "124" ]; then GOBLIN_P_ERRKIND="timeout"; GOBLIN_P_ERRMSG="timed out after ${to}s"; return 124; fi
   if [ "$rc" != "0" ]; then
     GOBLIN_P_ERRKIND="$(provider_classify_error "$(provider_error_text "$raw")")"
     GOBLIN_P_ERRMSG="$(provider_error_line "$raw")"

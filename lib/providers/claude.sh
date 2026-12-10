@@ -110,7 +110,7 @@ provider_claude_review() {
   GOBLIN_P_TURNS="$(jq -r '.num_turns // 0' "$raw/stdout.json" 2>/dev/null)"
 
   if [ "$rc" = "124" ]; then
-    GOBLIN_P_ERRKIND=timeout; GOBLIN_P_ERRMSG="timed out after ${to}s"; return 124
+    GOBLIN_P_ERRKIND="timeout"; GOBLIN_P_ERRMSG="timed out after ${to}s"; return 124
   fi
   if [ "$rc" != "0" ]; then
     GOBLIN_P_ERRKIND="$(provider_classify_error "$(provider_error_text "$raw")")"
