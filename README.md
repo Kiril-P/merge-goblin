@@ -1,66 +1,45 @@
-# The Merge Goblin
+# Merge Goblin
 
-**An AI code reviewer that lives in your Mac's menu bar.** He reviews the pull requests that
-ask for your review, on the Claude, ChatGPT or Cursor subscription you already pay for.
+Press **⌥⌘G** on your Mac, paste a GitHub pull request URL and get a draft review. Edit a suggestion, drop a finding or post the whole review from your menu bar.
 
-![Merge Goblin in 22 seconds: ⌥⌘G, type a PR number, he reviews it, you read it, and one labelled review lands on GitHub](docs/media/merge-goblin-demo.gif)
+**[Install](#install)** · [Try the CLI](#review-any-pr-by-number) · [See a posted review](#what-he-posts) · [Watch with sound (22s)](docs/media/merge-goblin-demo.mp4)
 
-<sub>▶ [The same video with sound (22 s, mp4)](docs/media/merge-goblin-demo.mp4)</sub>
+![A PR number goes into the menu bar. The Goblin reads the diff and opens a draft with inline suggestions to review before posting.](docs/media/merge-goblin-demo.gif)
 
-```bash
-brew install --cask Kiril-P/tap/merge-goblin
-```
-
-**Contents:** [What he does](#what-he-does) · [Install](#install) · [Use](#use) ·
-[What he posts](#what-he-posts) · [Running it as a team](#running-it-as-a-team) ·
-[Configuration](#configuration) · [How it works](#how-it-works) · [Development](#development)
+The Goblin uses the `claude`, `codex` or `cursor-agent` CLI you’re already signed into. The menu bar app runs on macOS 14+. The CLI also runs on [Linux](#running-it-on-a-linux-server) and [Windows](#running-it-on-windows-git-bash).
 
 ## What he does
 
-- **Reviews any PR you name.** Press **⌥⌘G**, type `2456`, hit return. You get a preview,
-  drop or reword anything you disagree with, and only then does it post.
-- **Watches on his own.** On a schedule, he picks up PRs where you're a requested reviewer
-  and reviews them in the background.
-- **Posts one review, not twenty notifications.** Findings are grouped by severity and
-  anchored to the exact lines, plus a check of whether the PR does what its ticket asked.
-- **Follows your repo's rules.** If the repo has review guidelines, he reads them. No config.
-- **Uses your subscription, not an API key.** `claude`, `codex` or `cursor-agent`, whichever
-  you're signed into. Switching is one click.
-- **Never approves, never blocks.** Every review says it's automated and advisory.
-- **Never double-reviews.** Several teammates can run him; exactly one reviews each PR.
-- **Has a real off switch.** One toggle, plus snooze and a daily spend cap.
+1. **Pick a PR.** Paste a URL or type a number, such as `2456`. Leave **Preview first** on for your first review.
+2. **Read the draft.** The Goblin checks the diff against [your repo’s rules](#how-it-decides-what-to-look-for) and the linked issue. Findings point to lines you can inspect. Keep, edit or remove each one.
+3. **Choose Post to GitHub or Discard.** Posting groups the findings into one labelled review under your GitHub account. The default verdict is a comment.
 
-He is a native Mac menu bar app and a CLI, running on your Mac, on your schedule, on your
-account. Nothing is sent anywhere except to the AI CLI you already use.
-
-### Why
-
-Hosted review bots are per-seat and send your code to another vendor. Meanwhile your team
-already has Claude, ChatGPT and Cursor seats sitting there. The Goblin drives whichever of
-those you're signed into, so a review costs nothing beyond what you already pay.
+**Scheduled reviews work differently.** When the scheduler picks up a review request, it posts automatically by default. Set [`autoPost` to `never`](#configuration) to hold scheduled reviews in **Ready to read**. You can also pause reviews, set a [spend cap](#cost-and-control) or [share the queue with your team](#running-it-as-a-team).
 
 ### Review any PR by number
 
+From a checkout of the repository, replace `2456` with your PR number:
+
 ```bash
-goblin review 2456                     # preview first (the default for manual reviews)
-goblin review acme/widgets#2456        # or a repo-qualified ref, or a full PR URL
-goblin review 2456 --focus security    # full · security · summary
-goblin review 2456 --post              # skip the preview, post straight away
-goblin jobs                            # what is running or waiting for you
-goblin cancel <job>
+goblin review 2456 --preview
+goblin jobs
 ```
+
+Use the job ID from `goblin jobs` with `goblin post <job>` to publish or `goblin cancel <job>` to discard. Add `--focus security` or `--focus summary` to narrow a review. The explicit `--post` option skips the preview.
 
 A bare number resolves against the repo you are standing in, your only watched repo, or
 the last one you used — and asks when it genuinely can't tell. Copy a PR link anywhere and
 the menu bar app offers to review it. `goblin://review/acme/widgets/2456` links open the
 same preview (they can never post on their own).
 
+**Reference** · [CLI commands](#use) · [Configuration](#configuration) · [Telemetry](#effort-and-telemetry) · [How it works](#how-it-works) · [Development](#development)
+
 ## Install
 
 Requires macOS 14+, [`gh`](https://cli.github.com), `jq`, and at least one AI CLI you're signed
 into (`brew install gh jq` if you need the first two).
 
-**With Homebrew** (recommended):
+**With Homebrew**
 
 ```bash
 brew install --cask Kiril-P/tap/merge-goblin
@@ -74,6 +53,9 @@ Either way, the first-run walkthrough takes it from there, including the schedul
 reviews in the background. Builds are not notarised yet, so the first launch is refused:
 open **System Settings › Privacy & Security** and click **Open Anyway** next to Merge Goblin
 (once per version).
+
+<details>
+<summary>Build and install from source</summary>
 
 **From source** — builds the app on your machine with the Xcode command line tools:
 
@@ -106,7 +88,12 @@ goblin app rebuild          # rebuild and swap the installed app (from a git che
 goblin app status           # bundle, login item, whether it's running
 ```
 
+</details>
+
 ## Updating
+
+<details>
+<summary>Update a Homebrew, release or source installation</summary>
 
 Once a day the Goblin checks whether a newer version exists and says so in the popover's
 **More** menu, in **Settings > About**, in `goblin doctor` and in the log. Checking never
@@ -135,12 +122,17 @@ Developer ID. An ad-hoc signed app (every build so far) is updated on the checks
 **Installed with Homebrew:** prefer `brew upgrade --cask merge-goblin`, which keeps brew's
 record in step. **From source:** `git pull && ./install.sh`, as above.
 
+</details>
+
 ## Use
 
 Most people only need the menu bar app: **⌥⌘G** to review a PR, the popover to see what's
 waiting, **Settings** for everything else — the on/off switch, snooze, which
 subscription reviews, model, spend caps, repos, teammates, verdict policy, notifications,
 a health check with one-click **Fix**, and your review history. `goblin ui` brings it forward.
+
+<details>
+<summary>CLI commands for status, scheduling, budgets and providers</summary>
 
 The CLI does the same things, if you prefer:
 
@@ -150,7 +142,7 @@ goblin run --plan              # dry run: show exactly what would be posted, pos
 goblin run --pr 123            # review one PR right now
 goblin doctor                  # diagnose anything odd (--fix repairs the safe stuff)
 
-goblin off / goblin on            # master switch (off survives reboots)
+goblin off                     # pause across reboots; use goblin on to resume
 goblin snooze 1h               # temporary quiet
 goblin budget 5                # stop after $5/day
 
@@ -163,25 +155,31 @@ goblin repo provider owner/name default       # back to the global provider
 goblin update                  # is there a newer Goblin? (tells you; installs nothing)
 ```
 
-Start with **`goblin run --plan`**. It assembles the real prompt and shows you the diff,
+To inspect a scheduled review, run **`goblin run --plan`**. It assembles the real prompt and shows you the diff,
 the review rules it found and the lines it can comment on — without calling a model.
+
+</details>
 
 ## What he posts
 
-A single review, from your account, that cannot be mistaken for you:
+Here the Goblin spotted a test that could disappear without failing the suite. The suggested change adds it to the list that the test runner checks.
 
-> ![Merge Goblin](https://img.shields.io/badge/👺%20Merge%20Goblin-guards%20the%20merge%20button-2f6f3e?style=flat-square&labelColor=1b3d24)
->
+![A GitHub review suggests adding the missing scrub test to an allowlist, with a one-line change ready to apply.](docs/media/merge-goblin-inline-review.png)
+
+<details>
+<summary>Example review summary and verdicts</summary>
+
 > ### The Goblin smells an unhandled exception.
+>
 > `claude/sonnet` · inspected `fd4e602` — 12 files, +142 −38 against `main`
 >
-> **🟠 2 convention · 🟡 1 risk**
+> **🟡 1 risk**
 >
-> …summary…
+> The registration check skips the scrub test. Removing it would leave the suite green.
 >
 > ---
-> <sub>👺 posted automatically by the **Merge Goblin** running on @you's machine — this is
-> **not** a human review from @you. advisory only: it neither approves nor blocks.</sub>
+> <sub>👺 posted automatically by the **Merge Goblin** running on your machine. This automated comment
+> neither approves the PR nor requests changes.</sub>
 
 His verdict line tells you how bad it is before you read a word:
 
@@ -192,10 +190,7 @@ His verdict line tells you how bad it is before you read a word:
 | a blocker | *The Goblin refuses the merge.* |
 | approved (opt-in) | *The Goblin approves this offering.* |
 
-Plus inline comments on the exact lines, and an intent check against the linked issue.
-A real one, with the author anonymised:
-
-![A real Merge Goblin inline comment with a suggested change](docs/media/merge-goblin-inline-review.png)
+</details>
 
 ## How it decides what to look for
 
@@ -294,6 +289,9 @@ the review body and aren't counted.
 
 ## Configuration
 
+<details>
+<summary>Edit the configuration file and compare defaults</summary>
+
 `~/.goblin/config.json` — edit with `goblin config set <jq-path> <value>`, `goblin config edit`, or the panel.
 
 | key | default | |
@@ -306,6 +304,7 @@ the review body and aren't counted.
 | `budgetCapUsd` | `10` | 0 = unlimited |
 | `maxReviewsPerRun` | `5` | |
 | `maxFindings` | `25` | |
+| `manualReviewMode` | `preview` | `preview` holds manual reviews for you to edit. `post` sends them straight to GitHub. |
 | `autoPost` | `always` | what the scheduler does with a finished review: `always` posts, `safe` holds anything with a blocker or rated high-risk, `never` holds everything for you to post from Ready to read |
 | `reviewMine` | `off` | review every push to PRs **you** opened: `hold` keeps each review private in Ready to read (nothing on GitHub), `post` posts it as a comment review |
 | `reviewMineDrafts` | `false` | with `reviewMine` on, review your draft PRs too |
@@ -321,6 +320,11 @@ the review body and aren't counted.
 | `skip.paths` | lockfiles, `*.min.js`, maps, snapshots, generated code, `dist/`, `vendor/` | skip a PR when **every** file matches |
 | `repos[].provider` / `.model` | unset | who reviews this one repo (`goblin repo provider`, or the Repos pane) |
 | `repos[].skip` | unset | a partial `skip` object that overrides the global one for this repo |
+
+</details>
+
+<details>
+<summary>Which files and pull requests the scheduler skips</summary>
 
 ### What he leaves alone
 
@@ -355,6 +359,8 @@ replace the global list. A repo's `provider`/`model` applies to scheduled and ma
 reviews alike. `goblin review --provider/--model` still wins for that one review. If the
 repo's provider isn't ready, he falls back to the global one and logs it.
 
+</details>
+
 ### Effort and telemetry
 
 `providers.claude.effort` (low, medium, high, xhigh, max) and `providers.codex.effort`
@@ -372,6 +378,9 @@ prints the last payload. `goblin insights` shows the same picture for this Mac o
 without sending anything.
 
 ### What codex can read
+
+<details>
+<summary>Sandbox limits, self-checks and fallback behavior</summary>
 
 Codex reads code by running shell commands in its own macOS sandbox. `--sandbox read-only`
 alone blocks writes and network, **but those commands can still read the whole disk**. In
@@ -408,6 +417,8 @@ a scratch grant and one outside it. If that check fails (for example, an older c
 profiles), the review falls back to `--sandbox read-only` and the log says reads are
 **NOT confined**. Update codex to fix it.
 
+</details>
+
 ## How it works
 
 ```
@@ -428,6 +439,9 @@ State lives in `~/.goblin/`: `config.json`, `events.jsonl` (history and spend), 
 (what's been reviewed), `repos/` (scratch clones), `goblin.log`.
 
 ## Goblin rounds: review, fix, repeat until clean
+
+<details>
+<summary>Run review and fix rounds, check the verdict and handle the round cap</summary>
 
 Tell any agent "run goblin rounds" (Claude Code or Codex, with the `goblin-rounds` skill
 that `install.sh` links into their skills folders), and the PR goes to the server. There:
@@ -471,7 +485,12 @@ provider, hangs, and leftover worktrees. Read-only, and no titles, prompts or co
 The server is marked by an empty `~/.goblin/server` file; set `maxConcurrentJobs` to 1
 there so reviews queue instead of competing for its CPUs.
 
+</details>
+
 ## Running it on a Linux server
+
+<details>
+<summary>Install and manage the headless scheduler on Linux</summary>
 
 The engine also runs headless on Linux (tested on Ubuntu 24.04, arm64), so an always-on
 box can do the reviewing instead of a laptop. No menu bar app there; everything else is
@@ -510,7 +529,12 @@ goblin doctor
   Sign it in with `NO_OPEN_BROWSER=1 cursor-agent login` and open the printed link on any
   device.
 
+</details>
+
 ## Running it on Windows (Git Bash)
+
+<details>
+<summary>Set up the scheduler with Git Bash on Windows</summary>
 
 The engine runs in Git Bash on Windows 11, so a fast desktop can conduct goblin rounds
 and do the scheduled reviewing. No menu bar app there; everything else is the same CLI.
@@ -536,6 +560,8 @@ goblin doctor
   runs the newest `%LOCALAPPDATA%/cursor-agent/versions/*/node.exe index.js` directly.
 - **Notifications:** none on Windows. Read `goblin status`, `goblin jobs` and the log.
 
+</details>
+
 ## Uninstall
 
 ```bash
@@ -549,8 +575,7 @@ goblin doctor
   and [Running it on Windows](#running-it-on-windows-git-bash); the app needs macOS 14+). The engine is Bash 3.2 + `jq` + `gh`; the app is Swift with no
   third-party packages.
 - **He posts under your GitHub account.** Subscription CLIs have no bot identity, so every
-  artifact is labelled and disclaims being your review. He never approves or requests
-  changes unless you explicitly opt in twice.
+  artifact is labelled and disclaims being your review. Requesting changes requires an opt-in. Approving also requires `allowApprove`.
 - **On subscription terms:** he drives interactive AI CLIs non-interactively. That may sit
   outside what those plans intend, and heavy use can hit rate limits. Check your plan; use
   it deliberately.
@@ -578,6 +603,9 @@ every screen to PNG without a window server.
 
 Adding a provider is one file in `lib/providers/` implementing `probe` and `review`.
 Renaming him is one file: `lib/brand.sh`.
+
+<details>
+<summary>Build a release and update the Homebrew cask</summary>
 
 ### Releasing
 
@@ -617,4 +645,6 @@ The first Developer ID release is accepted by existing ad-hoc installs on its ch
 From then on the Team ID is pinned: an update signed by anyone else, or not signed, is
 refused. Keep the certificate's team the same across releases.
 
-MIT licensed.
+</details>
+
+[MIT license](LICENSE)
